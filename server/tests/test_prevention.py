@@ -48,10 +48,28 @@ class PreventionTest(IncidentTestBase):
         self.assertAccountError(400, prevention.add_entry, self.conn, self.a, "chair_stand", {"count": 99})
 
     def test_balance(self):
-        prevention.add_entry(self.conn, self.a, "balance", {"stage": 2})
-        self.assertTrue(self.prevent(self.a)["entries"][0]["flag"])      # 일렬로 10초를 못 버팀
-        prevention.add_entry(self.conn, self.a, "balance", {"stage": 4})
-        self.assertFalse(self.prevent(self.a)["entries"][0]["flag"])
+        # 2026-11-23 사용자 요청: 단계마다 버틴 시간을 저장 (못 버틴 단계에서 CDC 방법대로 멈춤)
+        prevention.add_entry(self.conn, self.a, "balance", {"times": [10, 10, 4.3]})
+        e = self.prevent(self.a)["entries"][0]
+        self.assertEqual((e["data"]["stage"], e["data"]["times"], e["flag"]), (2, [10.0, 10.0, 4.3], True))   # 일렬로 10초를 못 버팀
+        prevention.add_entry(self.conn, self.a, "balance", {"times": [10, 10, 10, 6]})
+        self.assertEqual((self.prevent(self.a)["entries"][0]["data"]["stage"], self.prevent(self.a)["entries"][0]["flag"]), (3, False))
+        prevention.add_entry(self.conn, self.a, "balance", {"times": [10, 10, 10, 10]})
+        self.assertEqual(self.prevent(self.a)["entries"][0]["data"]["stage"], 4)
+        for bad in ({"times": [10, 5, 10]}, {"times": [10, 10]}, {"times": [11]}, {"stage": 3}):   # 못 버틴 뒤 계속, 버텼는데 멈춤
+            with self.subTest(bad=bad):
+                self.assertAccountError(400, prevention.add_entry, self.conn, self.a, "balance", bad)
+
+    def test_one_leg_both_feet_average(self):
+        # 질병관리청: 양발 2번씩 평균. 30초 이상 낮음, 10~30초 주의, 10초 미만 높음
+        prevention.add_entry(self.conn, self.a, "one_leg", {"right": [12, 8], "left": [6, 6]})
+        e = self.prevent(self.a)["entries"][0]
+        self.assertEqual((e["data"]["avg"], e["data"]["level"], e["flag"]), (8.0, "high", True))
+        prevention.add_entry(self.conn, self.a, "one_leg", {"right": [30, 35], "left": [31, 40]})
+        self.assertEqual(self.prevent(self.a)["entries"][0]["data"]["level"], "low")
+        prevention.add_entry(self.conn, self.a, "one_leg", {"right": [15, 15], "left": [15, 15]})
+        self.assertEqual(self.prevent(self.a)["entries"][0]["data"]["level"], "caution")
+        self.assertAccountError(400, prevention.add_entry, self.conn, self.a, "one_leg", {"right": [10], "left": [10, 10]})
 
     def test_exercise_log_group_and_cheer(self):
         prevention.log_exercise(self.conn, self.a, TODAY, "basic")
@@ -70,7 +88,7 @@ class PreventionTest(IncidentTestBase):
         self.assertEqual(self.prevent(self.a)["exercise"], [])
 
     def test_leaving_group_removes_rows(self):
-        prevention.add_entry(self.conn, self.d, "balance", {"stage": 4})
+        prevention.add_entry(self.conn, self.d, "balance", {"times": [10, 10, 10, 10]})   # 2026-11-23: 균형 기록이 단계별 시간으로 바뀜
         prevention.log_exercise(self.conn, self.d, TODAY, "general")
         prevention.cheer(self.conn, self.b, self.d, "2026-W48")
         accounts.leave_group(self.conn, self.d)

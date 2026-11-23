@@ -747,6 +747,22 @@ MIGRATIONS = [
                UNIQUE (to_user, from_user, week)
            )""",
     ]),
+    (27, "예방 탭: 질병관리청 '한 발 서기'(양발 2번씩) 기록 종류 추가 (prevention.py)", [
+        # 종류 CHECK 를 바꾸려면 표를 다시 만듦 (기록은 그대로 옮김)
+        """CREATE TABLE prevent_entries_new (
+               id      INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind    TEXT NOT NULL CHECK (kind IN ('stay_independent', 'home_check', 'chair_stand', 'balance', 'one_leg')),
+               data    TEXT NOT NULL,
+               score   INTEGER NOT NULL,
+               flag    INTEGER NOT NULL DEFAULT 0,
+               at      INTEGER NOT NULL
+           )""",
+        "INSERT INTO prevent_entries_new (id, user_id, kind, data, score, flag, at) SELECT id, user_id, kind, data, score, flag, at FROM prevent_entries",
+        "DROP TABLE prevent_entries",
+        "ALTER TABLE prevent_entries_new RENAME TO prevent_entries",
+        "CREATE INDEX prevent_entries_user ON prevent_entries (user_id, at)",
+    ]),
 ]
 
 BUSY_TIMEOUT_MS = 10_000  # 다른 스레드가 쓰는 중이면 이 시간까지 기다림

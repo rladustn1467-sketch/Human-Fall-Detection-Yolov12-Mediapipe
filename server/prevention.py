@@ -18,7 +18,7 @@ from datetime import date
 import db
 from accounts import AccountError
 
-KINDS = ("stay_independent", "home_check", "chair_stand", "balance")
+KINDS = ("stay_independent", "home_check", "chair_stand", "balance", "one_leg")
 SI_POINTS = (2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)        # CDC STEADI Stay Independent (2023판)
 HOME_ITEMS = 21                                          # 질병관리청 실내 환경 점검표 (가정용)
 PROGRAMS = ("basic", "general", "other")
@@ -78,11 +78,28 @@ def _score(kind, answers, me, now):
         below = chair_below(count, age, sex)
         return {"count": count, "sex": sex, "age": age, "below": below}, count, bool(below)
     if kind == "balance":
+        # CDC 4단계 균형 검사: 단계마다 버틴 시간(초). 10초를 버티면 다음 단계, 못 버티면 거기서 멈춤 (CDC: "If not, STOP")
         a = answers if isinstance(answers, dict) else {}
-        stage = a.get("stage")   # 10초 동안 버틴 마지막 단계 (0~4: 나란히, 반 일렬, 일렬, 한 발)
-        if not isinstance(stage, int) or isinstance(stage, bool) or not 0 <= stage <= 4:
-            raise AccountError(400, "버틴 단계를 확인해 주세요.", "stage")
-        return {"stage": stage}, stage, stage < 3     # 일렬로 10초를 못 버티면 넘어질 위험이 큼 (CDC)
+        times = a.get("times")
+        if not isinstance(times, list) or not 1 <= len(times) <= 4 or any(
+                not isinstance(t, (int, float)) or isinstance(t, bool) or not 0 <= t <= 10 for t in times):
+            raise AccountError(400, "단계별 시간을 확인해 주세요.", "times")
+        times = [round(float(t), 1) for t in times]
+        if any(t < 10 for t in times[:-1]) or (len(times) < 4 and times[-1] >= 10):
+            raise AccountError(400, "못 버틴 단계 뒤에는 검사를 멈춰요.", "times")   # 앞 단계를 다 버텨야 다음 단계
+        stage = sum(1 for t in times if t >= 10)   # 10초를 버틴 마지막 단계 (0~4)
+        return {"stage": stage, "times": times}, stage, stage < 3     # 일렬로 10초를 못 버티면 넘어질 위험이 큼 (CDC)
+    if kind == "one_leg":
+        # 질병관리청 운동 전 체력 점검 '한 발 서기': 양발 2번씩, 평균. 30초 이상 낮음, 10~30초 주의, 10초 미만 높음
+        a = answers if isinstance(answers, dict) else {}
+        right, left = a.get("right"), a.get("left")
+        ok = lambda v: isinstance(v, list) and len(v) == 2 and all(isinstance(t, (int, float)) and not isinstance(t, bool) and 0 <= t <= 60 for t in v)
+        if not ok(right) or not ok(left):
+            raise AccountError(400, "양발 2번씩 시간을 확인해 주세요.", "trials")
+        right, left = [round(float(t), 1) for t in right], [round(float(t), 1) for t in left]
+        avg = round(sum(right + left) / 4, 1)
+        level = "low" if avg >= 30 else "caution" if avg >= 10 else "high"
+        return {"right": right, "left": left, "avg": avg, "level": level}, int(avg), level == "high"
     raise AccountError(400, "점검 종류를 확인해 주세요.", "kind")
 
 

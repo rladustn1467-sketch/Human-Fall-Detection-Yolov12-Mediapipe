@@ -291,9 +291,9 @@
     closeSheet(true);
     const root = document.getElementById('sheet-root');
     const w = document.createElement('div');
-    w.className = 'sheet-wrap' + (o.top ? ' sheet-wrap--top' : '');
+    w.className = 'sheet-wrap' + (o.top ? ' sheet-wrap--top' : '') + (o.full ? ' sheet-wrap--full' : '');   // full: 전체 화면 단계 화면 (검사처럼 여러 단계인 것)
     w.innerHTML = `<div class="sheet-scrim" data-action="sheet.close"></div>
-      <div class="sheet${o.center ? ' sheet--center' : ''}" role="dialog" aria-modal="true" aria-label="${esc(o.title || '')}">
+      <div class="sheet${o.center ? ' sheet--center' : ''}${o.full ? ' sheet--full' : ''}" role="dialog" aria-modal="true" aria-label="${esc(o.title || '')}">
         <div class="sheet__grab" aria-hidden="true"></div>
         ${o.title ? `<header class="sheet__head"><h2>${esc(o.title)}</h2><button class="icon-btn" data-action="sheet.close" aria-label="닫기">${ic('xmark')}</button></header>` : ''}
         <div class="sheet__body">${o.html || ''}</div>

@@ -56,6 +56,11 @@ def scenario(a, b):
     check("출처 표시 (CDC 번역, 질병관리청 공공누리)", "공식 한국어판이 아니에요" in t and "공공누리 제4유형" in t and "공공누리 제1유형" in t)
     links = a.ev("[...document.querySelectorAll('#prevent-module a[href*=\"kdca.go.kr\"]')].map(x=>x.href)") or []
     check("운동은 질병관리청 누리집으로 연결", len(links) == 2, links)
+    # 2026-11-23 사용자 요청: 운동 영상은 썸네일 카드로, 운동이 맨 위 · 점검은 뒤로
+    vids = a.ev("[...document.querySelectorAll('#pv-exercise a.pv-video')].map(x=>x.href+'|'+x.querySelector('img').getAttribute('src'))") or []
+    check("운동 영상 썸네일 2개 (유튜브 그림, 누르면 영상)", len(vids) == 2 and all("youtube.com/watch?v=" in v and "i.ytimg.com/vi/" in v for v in vids), vids)
+    order = a.ev("[...document.querySelectorAll('#prevent-module .pv-card')].map(x=>x.id)") or []
+    check("순서: 운동 → 몸 기능 확인 → 나의 점검 → 집 안 점검", [x for x in order if x != "pv-family"] == ["pv-exercise", "pv-measure", "pv-si", "pv-home"], order)
 
     # 나의 점검: 1·2번 '예' → 4점
     a.do("document.querySelector('[data-action=\"pv.si\"]').click();await w(800)")
@@ -67,9 +72,13 @@ def scenario(a, b):
     check("위험 신호 → 운동 전에 의사와 상담을 맨 위에", "운동을 시작하기 전에 의사와 상담하세요" in t)
 
     # 30초 의자에서 일어서기
-    a.do("document.querySelector('[data-action=\"pv.chair\"]').click();await w(800);document.querySelector('#sheet-root [data-action=\"pv.timer\"]').click();await w(2300)")
+    # 2026-11-23 의도한 변경: 시작 뒤 3·2·1 준비를 먼저 보여 줌 (자세 잡는 시간이 기록에 안 들어가게)
+    a.do("document.querySelector('[data-action=\"pv.chair\"]').click();await w(800);document.querySelector('#sheet-root [data-action=\"pv.timer\"]').click();await w(300)")
+    rd = a.ev("(()=>{const o=document.getElementById('pv-timer');return o.className+'|'+o.textContent})()")
+    check("시작하면 먼저 3·2·1 준비", "is-ready" in rd and rd.split("|")[1] in ("3", "2"), rd)   # 명령이 오가는 시간 때문에 3 또는 2
+    a.do("await w(5000)")
     left = a.ev("document.getElementById('pv-timer').textContent")
-    check("30초 타이머가 줄어듦", left in ("28", "27"), left)
+    check("30초 타이머가 줄어듦", left in ("28", "27", "26"), left)   # 준비 3초가 앞에 붙어 대기가 길어짐 (2026-11-23 의도한 변경)
     a.do("document.querySelector('#sheet-root [data-group=\"sex\"] [data-v=\"f\"]').click();document.getElementById('pv-count').value='7';"
          "document.querySelector('#sheet-root [data-action=\"pv.chair-save\"]').click();await w(1500)")
     check("의자 일어서기 7번: 나이 평균보다 적어요", "7번" in text(a) and "나이 평균보다 적어요" in text(a))
@@ -79,10 +88,46 @@ def scenario(a, b):
     check("균형 1단계 안내", "두 발을 나란히 붙이고 서기" in sheet(a))
     a.do("document.querySelector('#sheet-root [data-action=\"pv.bal-ok\"]').click();await w(400);document.querySelector('#sheet-root [data-action=\"pv.bal-ok\"]').click();await w(400)")
     check("균형 3단계 (일렬)", "일렬로 놓고 서기" in sheet(a))
+    # 2026-11-23 사용자 요청으로 바뀐 흐름 (의도한 변경): '못 버텼어요'는 바로 저장하고 닫지 않고,
+    # 버틴 시간을 적은 뒤 단계별 결과(성공/실패/안 함)를 보여 줘요. 저장은 결과 화면에서 해요.
+    a.do("document.querySelector('#sheet-root [data-action=\"pv.bal-start\"]').click();await w(4600);"
+         "document.querySelector('#sheet-root [data-action=\"pv.bal-fail\"]').click();await w(500)")
+    r = a.ev("(document.getElementById('pv-bal-result')||{}).innerText||''")
+    check("못 버텨도 창이 닫히지 않고 단계별 결과를 보여 줌", "1단계" in r and "성공 · 10초" in r and "실패 · 1." in r and "하지 않음" in r, r)
+    check("결과 화면에서 3단계 실패, 4단계는 안전을 위해 안 함", r.count("성공") == 2 and r.count("하지 않음") == 1, r)
     a.do("document.querySelector('#sheet-root [data-action=\"pv.bal-save\"]').click();await w(1500)")
     t = text(a)
     check("균형: 2단계까지, 일렬 서기 어려움", "2단계까지 10초" in t and "일렬로 서기가 어려워요" in t)
+    check("카드에 단계별 결과 한 줄", "1단계 성공 · 2단계 성공 · 3단계 실패(1." in t and "4단계 안 함" in t, t[t.find("균형 검사"):t.find("균형 검사") + 160])
+    saved = [e for e in a.api("GET", "/api/v2/state")["data"]["state"]["prevention"]["entries"] if e["kind"] == "balance"][0]["data"]
+    check("서버에 단계별 시간이 저장됨", saved["stage"] == 2 and saved["times"][:2] == [10, 10] and 1 <= saved["times"][2] < 3, saved)
+
+    # 한 발 서기 (질병관리청): 오른발·왼발 2번씩, 평균과 위험 정도
+    a.do("document.querySelector('[data-action=\"pv.oneleg\"]').click();await w(800)")
+    check("한 발 서기 1번째는 오른발", "오른발로 서기 1번째" in sheet(a))
+    a.do("document.querySelector('#sheet-root [data-action=\"pv.ol-start\"]').click();await w(4300);"
+         "document.querySelector('#sheet-root [data-action=\"pv.ol-stop\"]').click();await w(200)")
+    v = a.ev("document.getElementById('pv-ol-sec').value")
+    check("멈춤을 누르면 잰 시간이 칸에 들어감", v not in ("", None) and 1 <= float(v) < 3, v)
+    nxt = "document.querySelector('#sheet-root [data-action=\"pv.ol-next\"]').click();await w(400)"
+    a.do(nxt)   # 1번째(오른발): 타이머로 잰 값
+    check("2번째는 왼발", "왼발로 서기 1번째" in sheet(a))
+    a.do("document.getElementById('pv-ol-sec').value='7';" + nxt)   # 직접 적은 값
+    check("3번째는 오른발 2번째", "오른발로 서기 2번째" in sheet(a))
+    a.do("document.getElementById('pv-ol-sec').value='6';" + nxt)
+    check("4번째는 왼발 2번째", "왼발로 서기 2번째" in sheet(a))
+    a.do("document.getElementById('pv-ol-sec').value='99';document.querySelector('#sheet-root [data-action=\"pv.ol-next\"]').click();await w(300)")
+    check("60초가 넘는 값은 받지 않음", "0~60 사이" in sheet(a))
+    a.do("document.getElementById('pv-ol-sec').value='5';document.querySelector('#sheet-root [data-action=\"pv.ol-next\"]').click();await w(400)")
+    r = a.ev("(document.getElementById('pv-ol-result')||{}).innerText||''")
+    check("결과: 양발 각각 2번", "오른발" in r and "왼발" in r and "7초" in r and "6초" in r and "5초" in r, r)
+    check("평균 10초 미만 → 위험 높음", "위험 높음" in sheet(a))
+    a.do("document.querySelector('#sheet-root [data-action=\"pv.ol-save\"]').click();await w(1500)")
+    t = text(a)
+    check("카드에 한 발 서기 평균과 양발 기록", "한 발 서기" in t and "위험 높음" in t and "왼발 7초·5초" in t, t[t.find("한 발 서기"):t.find("한 발 서기") + 120])
     check("결과로 기초군 운동을 권함", "기초군 운동</b>이 맞아요" in (a.ev("document.getElementById('pv-exercise').innerHTML") or ""))
+    first = a.ev("document.querySelector('#pv-exercise a.pv-video').innerText") or ""
+    check("추천 영상(기초군)이 맨 앞에 '추천' 표시", "기초군" in first and "추천" in first, first)
 
     # 오늘 운동했어요
     a.do("document.querySelector('[data-action=\"pv.done\"][data-v=\"basic\"]').click();await w(1500)")
