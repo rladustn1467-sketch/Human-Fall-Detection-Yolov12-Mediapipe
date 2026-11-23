@@ -85,6 +85,39 @@
     /* ---- 내 정보 · 집 · 탈퇴 (C단계) ---- 사람·집 id 는 서버가 로그인한 사람의 그룹 안에서만 찾음 */
     async updateProfile(body) { return remember(await call('POST', '/api/v2/me/profile', body)); },   // { name, birth?, conditions?, medications? }
     async setPref(key, value) { return remember(await call('POST', '/api/v2/me/prefs', { key, value })); },
+    /* 복용약 (medications.py): 고정 성분표 검색, 건강 정보 동의 (store: 저장, share: 사고 때 가족에게 출혈 관련 약 여부) */
+    searchMeds(q, category) { return call('GET', '/api/v2/medications/search?q=' + encodeURIComponent(q || '') + (category ? '&category=' + encodeURIComponent(category) : '')); },
+    /* 낙상 직후 부상 질문 (injury.py): 답 하나. uid 는 다시 보내도 한 번만 저장되게 */
+    answerInjury(incidentId, item, answer, uid) {
+      return call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/answers`, { item, answer, uid });
+    },
+    /* 사고 뒤 기록 (care.py, 3단계): 119 전화 버튼 누름, '통화하셨나요?' 한 번, 실제 119 통화 기록, 진료 기록.
+       앱은 119 에 연락하지 않음 (기록만) */
+    async call119Pressed(incidentId) { return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/call119/pressed`)); },
+    async call119Prompt(incidentId, choice, details) {
+      return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/call119/prompt`, { choice, details: details || null }));
+    },
+    async addCall119(incidentId, body) { return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/call119`, body)); },
+    async updateCall119(id, body) { return remember(await call('PUT', `/api/v2/call119/${encodeURIComponent(id)}`, body)); },
+    async deleteCall119(id) { return remember(await call('DELETE', `/api/v2/call119/${encodeURIComponent(id)}`)); },
+    async addCare(incidentId, body) { return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/care`, body)); },
+    async updateCare(id, body) { return remember(await call('PUT', `/api/v2/care/${encodeURIComponent(id)}`, body)); },
+    async deleteCare(id) { return remember(await call('DELETE', `/api/v2/care/${encodeURIComponent(id)}`)); },
+    /* 낙상 뒤 24·48·72시간 확인 (followups.py): 한 번의 확인을 통째로, 끝내기, 증상이 생겼어요 */
+    answerFollowup(id, answers, uid, subjectId) {
+      return call('POST', `/api/v2/followups/${encodeURIComponent(id)}/answers`, { answers, uid, subjectId: subjectId || null });
+    },
+    async endTracking(incidentId, reason) { return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/tracking/end`, { reason })); },
+    async followupSymptom(incidentId) { return remember(await call('POST', `/api/v2/incidents/${encodeURIComponent(incidentId)}/tracking/symptom`)); },
+    /* 예방 탭 (prevention.py): 점검·측정 결과, 운동 기록, 가족 응원 */
+    async preventEntry(kind, answers) { return remember(await call('POST', '/api/v2/prevention/entries', { kind, answers })); },
+    async logExercise(day, program) { return remember(await call('POST', '/api/v2/prevention/exercise', { day, program })); },
+    async deleteExercise(id) { return remember(await call('DELETE', `/api/v2/prevention/exercise/${encodeURIComponent(id)}`)); },
+    async cheer(to, week) { return remember(await call('POST', '/api/v2/prevention/cheer', { to, week })); },
+    /* 진료용 기록: 카메라가 놓친 낙상·넘어질 뻔함 (manual_falls.py) */
+    async addManualFall(body) { return remember(await call('POST', '/api/v2/manual-falls', body)); },
+    async deleteManualFall(id) { return remember(await call('DELETE', `/api/v2/manual-falls/${encodeURIComponent(id)}`)); },
+    async setConsent(kind, granted) { return remember(await call('POST', '/api/v2/me/consents', { kind, granted: !!granted })); },
     async finishSetup(info, home, entrances) { return remember(await call('POST', '/api/v2/me/setup', entrances ? { info, home, entrances } : { info, home })); },
     async linkHome(homeId) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/link`)); },
     async unlinkHome(homeId) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/unlink`)); },
@@ -109,6 +142,14 @@
     /* ---- 감지 기기 ---- 연결 코드 응답은 { pairing: {code, expiresAt, type, location}, state, ... } */
     async startDevicePairing(homeId, type, location, own) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/devices/pairing`, { type, location, own: !!own })); },
     async updateDevice(id, body) { return remember(await call('PATCH', `/api/v2/devices/${encodeURIComponent(id)}`, body)); },
-    async removeDevice(id) { return remember(await call('DELETE', `/api/v2/devices/${encodeURIComponent(id)}`)); }
+    async removeDevice(id) { return remember(await call('DELETE', `/api/v2/devices/${encodeURIComponent(id)}`)); },
+
+    /* ---- 가족 안심 위치 공유 (선택 기능, location.js) ---- 위치는 공용 상태(/api/v2/state)에 들어가지 않음.
+       본인 것만 켜고 끔. 위치를 올리는 것은 공유를 켠 이 로그인(기기)만 */
+    locationStatus() { return call('GET', '/api/v2/me/location-share'); },
+    locationStart() { return call('POST', '/api/v2/me/location-share', { agree: true }); },
+    locationStop() { return call('DELETE', '/api/v2/me/location-share'); },
+    locationSend(pos) { return call('POST', '/api/v2/me/location', pos); },   // { lat, lng, accuracy, ageMs }
+    familyLocations() { return call('GET', '/api/v2/family/locations'); }
   };
 })();

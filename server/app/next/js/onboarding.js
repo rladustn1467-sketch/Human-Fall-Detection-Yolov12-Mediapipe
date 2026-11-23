@@ -47,7 +47,7 @@
   const TERMS = [
     ['어떤 서비스인가요', '휴대폰 카메라로 낙상을 감지해 가족에게 알려요. 모든 낙상을 감지하지는 못하고, 의료기기가 아니에요.'],
     ['무엇을 저장하나요', '이름, 휴대전화 번호, 암호화한 비밀번호, 집 주소와 현관 정보, 낙상 기록과 알림을 저장해요. 입력하면 생년월일, 지병, 복용약도 저장해요.'],
-    ['건강 정보', '생년월일, 지병, 복용약은 낙상 대응을 위해서만 쓰고 같은 그룹 가족에게 공유돼요.'],
+    ['건강 정보', '생년월일, 지병, 복용약은 낙상 대응을 위해서만 써요. 생년월일과 지병은 같은 그룹 가족에게 공유돼요. 복용약은 따로 동의를 받아 본인만 보고, 별도로 동의한 경우에만 사고 때 가족에게 출혈 관련 약 복용 여부를 알려요.'],
     ['영상과 사진', '카메라 영상은 휴대폰 안에서만 쓰여요. 낙상이 감지되면 사람과 배경을 가린 사진만 서버로 보내고, 사고가 끝나고 14일 뒤 지워요.'],
     ['누가 볼 수 있나요', '같은 가족 그룹만 볼 수 있어요. 현관 비밀번호는 암호화해서 저장하고 가족에게도 보이지 않아요.'],
     ['탈퇴하면', '내 계정과 건강 정보를 지워요. 가족의 기록에 남은 내 이름은 지워져요.'],
@@ -461,7 +461,7 @@
           ${top(0, 4)}
           <p class="tag tag--primary">${STEP_NAMES[0]} · 1/4</p>
           <h1 class="ob__title" style="margin-top:10px">건강 정보를 알려주세요</h1>
-          <p class="ob__sub">그룹 가족에게 공유돼요.</p>
+          <p class="ob__sub">생년월일과 지병은 그룹 가족에게 공유돼요. 복용약은 본인만 봐요.</p>
           <div style="margin-top:22px">
             ${card('birth', '생년월일', UI.birthInput('info-birth', i.birth))}
             ${listCard('conditions', '지병', UI.SUGGEST_COND, '지병이 없어요')}
@@ -474,7 +474,10 @@
             const ed = UI.tagEditor(el, { value: Array.isArray(i[key]) ? i[key] : [], suggestions: sugg, placeholder: key === 'conditions' ? '직접 입력 (예: 천식)' : '직접 입력' });
             el._ed = ed;
           };
-          mk('conditions', UI.SUGGEST_COND); mk('medications', UI.SUGGEST_MED);
+          mk('conditions', UI.SUGGEST_COND);
+          // 복용약: 약 이름 검색 + 직접 입력 (meds.js)
+          const mel = root.querySelector('#tags-medications');
+          if (mel) mel._ed = FD.Meds.editor(mel, { value: Array.isArray(i.medications) ? i.medications : [] });
         }
       };
     });
@@ -499,9 +502,14 @@
         else { const t = el._ed ? el._ed.get() : []; i[k] = t.length ? t : undefined; }
       });
     }
-    on('info.next', () => {
+    on('info.next', async () => {
       collectInfo();
       const i = D().info;
+      // 약이 있으면 '약 정보 저장' 동의를 먼저 받음 (민감정보). 동의하지 않으면 약 없이 계속
+      if (Array.isArray(i.medications) && i.medications.length && !(await FD.Meds.ensureStoreConsent(i.medications))) {
+        i.medications = undefined;
+        UI.toast('약 정보 없이 계속할게요. 나중에 설정에서 입력할 수 있어요.');
+      }
       if (i.birth !== null && i.birth !== undefined) {   // 건너뛰지 않은 생년월일: 실제 있는 날짜인지 확인 후 'YYYY-MM-DD' 로
         const r = UI.checkBirth(i.birth);
         if (r.error) { setError('info-birth', r.error); document.getElementById('info-birth').focus(); return; }
@@ -776,7 +784,7 @@
         <h1 class="ob__title" style="margin-top:10px">감지할 기기를<br>연결해 주세요</h1>
         <div class="notice" style="margin-top:16px">${ic('eye-slash')}<span>영상은 낙상 판단에만 쓰이고 저장되지 않아요. 낙상이 감지되면 배경과 사람을 가린 이미지만 기록돼요.</span></div>
         ${devs.length ? `<p class="label" style="margin-top:18px">연결된 기기</p><div>${devs.map(devRow).join('')}</div>` : ''}
-        <div class="stack" style="margin-top:14px">${FD.DeviceConnect.choicesHtml(homeId)}</div>
+        <div class="stack" style="margin-top:14px">${FD.DeviceConnect.choicesHtml(homeId, curFlow())}</div>
         <p class="row__sub" style="margin-top:14px">지금 연결할 기기가 없으면 '나중에 연결할게요'를 눌러 주세요. 홈 화면의 '기기 추가'에서 언제든 연결할 수 있어요.</p>`,
         `<button class="btn btn--primary btn--lg btn--block" data-action="flow.finish">${devs.length ? '완료' : '나중에 연결할게요'}</button>`);
     }
@@ -863,7 +871,18 @@
     R.go('/', { replace: true });
   }
 
+  /* 4단계에서 '이 휴대폰'의 테스트가 끝남 (devices.js): 연결했든 '나중에 연결할게요'든 설정을 마치고 홈으로.
+     '나중에'면 홈의 '이 휴대폰으로 감지하기' 카드에서 같은 테스트로 다시 연결 */
+  function finishWithPhone(flow, outcome) {
+    if (!/^\/(ob|enable)\/device$/.test(R.path())) return;   // 그사이 다른 화면으로 갔으면 옮기지 않음
+    draft = null;
+    const head = flow === 'enable' ? '낙상 감지 대상으로 등록했어요' : '준비가 끝났어요';
+    toast(outcome === 'connected' ? `${head} · 이 휴대폰으로 감지를 시작했어요`
+      : `${head}. 이 휴대폰은 홈 화면의 '이 휴대폰으로 감지하기'에서 연결할 수 있어요`, 'ok');
+    R.go('/', { replace: true });
+  }
+
   register('ob');
   register('enable');
-  FD.Onboarding = { deviceSheet, resetDraft() { draft = null; }, startEnable() { draft = newDraft(); R.go('/enable/info'); } };
+  FD.Onboarding = { deviceSheet, finishWithPhone, resetDraft() { draft = null; }, startEnable() { draft = newDraft(); R.go('/enable/info'); } };
 })();

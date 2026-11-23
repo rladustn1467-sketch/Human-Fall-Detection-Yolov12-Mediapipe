@@ -1,12 +1,15 @@
 package com.humanfall.app.detect;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
@@ -15,6 +18,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * plugin exists, i.e. only inside this Android app.
  * open({mode, code}): mode "self" = this phone, connected with a code the logged-in web app just got from the server
  * (paired at once, the code is never shown); "dedicated" = a spare phone, the person types the code.
+ * setup({for}) + pairSelf({code}): '이 휴대폰' with a short test first (SetupTestActivity: battery restriction, is a
+ * person seen). The web app asks for the pairing code only after the test, so the 10-minute code cannot run out
+ * while the person is placing the phone.
  */
 @CapacitorPlugin(name = "Detector")
 public class DetectorPlugin extends Plugin {
@@ -42,6 +48,60 @@ public class DetectorPlugin extends Plugin {
         if (Boolean.TRUE.equals(call.getBoolean("signedIn", false))) i.putExtra(DetectorActivity.EXTRA_SIGNED_IN, true);
         getActivity().startActivity(i);
         call.resolve();
+    }
+
+    /** The test before connecting this phone. Resolves {result: ready | later | cancel, tested}. */
+    @PluginMethod
+    public void setup(PluginCall call) {
+        Intent i = new Intent(getContext(), SetupTestActivity.class);
+        i.putExtra(SetupTestActivity.EXTRA_FOR, "signup".equals(call.getString("for")) ? "signup" : "home");
+        startActivityForResult(call, i, "setupDone");
+    }
+
+    @ActivityCallback
+    private void setupDone(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        JSObject o = new JSObject();
+        o.put("result", result.getResultCode() == Activity.RESULT_OK && data != null && data.getStringExtra(SetupTestActivity.RESULT) != null
+                ? data.getStringExtra(SetupTestActivity.RESULT) : "cancel");
+        o.put("tested", data != null && data.getBooleanExtra(SetupTestActivity.TESTED, false));
+        call.resolve(o);
+    }
+
+    /**
+     * Connects this phone as '이 휴대폰' with a code the logged-in web app just got (after setup), without opening a
+     * screen, and starts detection (the camera permission was asked in the test). Resolves {ok, error?, detecting}.
+     */
+    @PluginMethod
+    public void pairSelf(PluginCall call) {
+        Context ctx = getContext();
+        String code = call.getString("code");
+        String server = serverOrigin();
+        DeviceLink link = DetectorRuntime.link(ctx);
+        JSObject o = new JSObject();
+        if (link.isPaired()) {
+            o.put("ok", false);
+            o.put("error", "이 휴대폰은 이미 감지 기기로 연결돼 있어요.");
+            call.resolve(o);
+            return;
+        }
+        if (code == null || code.isEmpty() || server == null) {
+            o.put("ok", false);
+            o.put("error", "연결 정보를 받지 못했어요. 다시 시도해 주세요.");
+            call.resolve(o);
+            return;
+        }
+        new Thread(() -> {
+            String err = link.pair(server, code, true);
+            if (err == null) {
+                DetectorActivity.afterPaired(ctx, DetectorActivity.MODE_SELF);
+                o.put("detecting", DetectionService.start(ctx, null));
+            }
+            o.put("ok", err == null);
+            if (err != null) o.put("error", err);
+            call.resolve(o);
+        }, "fd-pair-self").start();
     }
 
     /**

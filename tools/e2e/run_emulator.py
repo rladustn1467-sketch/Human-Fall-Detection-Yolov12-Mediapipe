@@ -62,6 +62,12 @@ def log():
     return adb("logcat", "-d", "-v", "raw", "-s", "DetectionService:*", "AndroidRuntime:E")
 
 
+def app_crashed():
+    """Our app's process crashed (Android writes 'Process: <package>' under FATAL EXCEPTION). Crashes of the test
+    tool itself (uiautomator, thread 'UiAutomation') are not the app's."""
+    return f"Process: {PKG}," in adb("logcat", "-d", "-v", "raw", "-s", "AndroidRuntime:E")
+
+
 def camera_open():
     out = adb("shell", "dumpsys", "media.camera")
     part = out.split("Active Camera Clients:", 1)[1].split("Allowed user IDs", 1)[0] if "Active Camera Clients:" in out else ""
@@ -237,12 +243,28 @@ def phone_checks_flow(target, home):
     adb("shell", "am", "force-stop", PKG)
 
 
-def button_center(label):
+def button_center(label, exact=True):
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     xml = adb("shell", "cat", "/sdcard/ui.xml")
-    node = next(n for n in ET.fromstring(xml[xml.index("<"):]).iter("node") if n.get("text") == label)
+    node = next(n for n in ET.fromstring(xml[xml.index("<"):]).iter("node")
+                if (n.get("text") == label if exact else label in (n.get("text") or "")))
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     return str((x1 + x2) // 2), str((y1 + y2) // 2)
+
+
+def tap(label, exact=True):
+    adb("shell", "input", "tap", *button_center(label, exact))
+
+
+def pass_setup_test(skip_check=True):
+    """The test screen before '이 휴대폰' is connected (SetupTestActivity): battery step, then the person check.
+    skip_check: press '확인 건너뛰고 연결하기' (the emulator camera shows no person)."""
+    check("연결 전 테스트 화면: 배터리 단계", wait(lambda: "배터리 제한 풀기" in screen(), 30), screen()[-120:])
+    tap("다음" if "✓ 배터리 제한이 풀려 있어요" in screen() else "나중에 할게요 · 다음으로")
+    check("연결 전 테스트 화면: 사람 확인 단계", wait(lambda: "사람이 잘 보이는지 확인" in screen(), 15), screen()[-120:])
+    if skip_check:
+        tap("확인 건너뛰고 연결하기")
+        check("'확인 건너뛰고 연결하기'를 누르면 테스트 화면이 닫힘", wait(lambda: "사람이 잘 보이는지 확인" not in screen(), 15))
 
 
 def start_own_phone(person):
@@ -254,12 +276,12 @@ def start_own_phone(person):
     time.sleep(5)
     web("(async()=>{location.hash='#/settings';await new Promise(r=>setTimeout(r,1500));document.querySelector('[data-action=\"settings.detector\"]').click();"
         "await new Promise(r=>setTimeout(r,1500));document.getElementById('dc-loc').value='거실';document.querySelector('[data-action=\"dc.submit\"]').click();return 1})()")
+    pass_setup_test()   # 2026-11-12: 연결 전에 짧은 테스트 화면 (배터리 → 사람 확인)을 거침
     check("이 휴대폰으로 감지 시작", wait(camera_open, 30) and service_running())
 
 
 def logout_flow(person):
-    start_own_phone(person)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    start_own_phone(person)   # 연결이 끝나면 앱 화면으로 바로 돌아옴 (감지 화면이 열리지 않음)
     time.sleep(3)
     r = web("(async()=>{const w=t=>new Promise(r=>setTimeout(r,t));location.hash='#/settings';await w(1500);"
             "document.querySelector('[data-action=\"settings.logout\"]').click();await w(1200);"
@@ -324,7 +346,7 @@ def main():
             removal_flow(server, target, family)
         finally:
             adb("shell", "am", "force-stop", PKG)
-            check("크래시 없음", "FATAL" not in log())
+            check("크래시 없음", not app_crashed())
     failed = sum(line.startswith("FAIL") for line in results)
     print(f"{sum(line.startswith('PASS') for line in results)} PASS / {failed} FAIL / {sum(line.startswith('SKIP') for line in results)} SKIP")
     return 1 if failed else 0

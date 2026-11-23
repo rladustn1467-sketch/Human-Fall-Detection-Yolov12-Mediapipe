@@ -19,10 +19,16 @@ import secrets
 import time
 
 import alerts
+import care
+import followups
+import posture as posture_mod
 import db
+import injury
+import medications
 from accounts import AccountError
 
 SELF_WINDOW_MS = 60_000     # 낙상자 응답 대기
+INJURY_CLOSE_MS = 10 * 60_000   # '괜찮아요' 뒤 부상 질문을 끝내지 않으면 이만큼 뒤 미완료로 종료 (결정 14)
 AUTO_REPORT_MS = 180_000    # 가족 알림(무응답·도움 요청) 후 자동 신고(모의)까지
 LATE_MS = 5_000             # 예정 시각보다 이만큼 넘게 늦게 처리되면 (서버가 꺼져 있었음 등) 기록에 표시
 CHECKING_REMIND_MS = 30 * 60_000   # 확인 중이 이만큼 이어질 때마다 확인 중인 가족에게 다시 알림 (사용자 결정 2026-10-29)
@@ -112,6 +118,11 @@ def create(conn, home_id, location, source, source_ref=None, dedupe_key=None, no
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'detected', ?)""",
                      (incident_id, home["group_id"], home_id, source, source_ref, dedupe_key, location, detected_at, now))
         _log(conn, incident_id, detected_at, "detected")
+        # 감지 대상자마다 그때의 출혈 관련 약 여부와 공유 동의를 남김 (가족에게 보일지는 볼 때 다시 확인, medications.py)
+        medications.snapshot_in_transaction(conn, incident_id, _victims(conn, home_id))
+        # 감지 폰이 보낸 낙상이면 그 폰이 바로 부상 질문을 띄움 (2-2단계). 본인 폰은 30초 뒤부터 함께
+        if source == "device":
+            injury.start_in_transaction(conn, incident_id, detected_at, "device")
         # 처음 감지 푸시는 그 집의 감지 대상자에게만 (가족은 60초 무응답·도움 요청 때)
         import push   # 보내기는 서버의 백그라운드 작업이 따로 (push.py)
         push.queue(conn, incident_id, home["group_id"], _victims(conn, home_id), "detected", now)
@@ -162,12 +173,14 @@ def tick(conn, now=None):
     changed = 0
     due = conn.execute(
         """SELECT id FROM incidents
-           WHERE (status = 'detected' AND detected_at + ? <= ?)
+           WHERE (status = 'detected' AND self_ok_at IS NULL AND detected_at + ? <= ?)
+              OR (self_ok_at IS NOT NULL AND self_ok_at + ? <= ? AND status NOT IN ('closed', 'reported')
+                  AND EXISTS (SELECT 1 FROM incident_injury_checks c WHERE c.incident_id = incidents.id AND c.state = 'asking'))
               OR (status IN ('no_response', 'help') AND auto_report_at IS NOT NULL AND auto_report_at <= ?)
               OR (status = 'checking' AND checked_at + ? <= ?)
               OR (status = 'checking' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = incidents.checked_by
                                                       AND u.group_id = incidents.group_id))""",
-        (SELF_WINDOW_MS, now, now, CHECKING_REMIND_MS, now)).fetchall()
+        (SELF_WINDOW_MS, now, INJURY_CLOSE_MS, now, now, CHECKING_REMIND_MS, now)).fetchall()
     for row in due:
         try:   # 사고 하나의 오류가 다른 집의 시간 처리를 막지 않게 사고마다 따로 처리
             changed += _tick_one(conn, row["id"], now)
@@ -182,10 +195,16 @@ def _tick_one(conn, incident_id, now):
         inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
         if inc is None or inc["status"] in TERMINAL:
             return 0
+        if inc["self_ok_at"] is not None and inc["self_ok_at"] + INJURY_CLOSE_MS <= now:
+            import injury
+            check = injury.check_of(conn, inc["id"])
+            if check and check["state"] == "asking":   # '괜찮아요' 뒤 10분 동안 질문을 끝내지 않음 → 미완료로 종료 (결정 14)
+                injury.expire_in_transaction(conn, inc, now)
+                return 1
         if inc["status"] == "checking" and _checker_gone(conn, inc):
             _give_back_to_family(conn, inc, now)
             return 1
-        if inc["status"] == "detected" and inc["detected_at"] + SELF_WINDOW_MS <= now:
+        if inc["status"] == "detected" and inc["self_ok_at"] is None and inc["detected_at"] + SELF_WINDOW_MS <= now:
             notified = inc["detected_at"] + SELF_WINDOW_MS
             conn.execute("""UPDATE incidents SET status = 'no_response', family_notified_at = ?, auto_report_at = ?,
                             updated_at = ? WHERE id = ?""", (notified, notified + AUTO_REPORT_MS, now, inc["id"]))
@@ -263,10 +282,15 @@ def _response_for(inc, now):
 
 
 def _terminate(conn, inc, status, result, by, at, response):
+    # 사고가 끝나면 아직 묻는 중이던 부상 확인은 '미완료'로 (답하지 않은 항목은 정상으로 보지 않음)
+    conn.execute("UPDATE incident_injury_checks SET state = 'incomplete', ended_at = ? WHERE incident_id = ? AND state = 'asking'",
+                 (at, inc["id"]))
     conn.execute("""UPDATE incidents SET status = ?, result = ?, closed_at = ?, closed_by = ?, auto_report_at = NULL,
                     response = ?, report_kind = ?, updated_at = ? WHERE id = ?""",
                  (status, result, at, by, response or "none", REPORT_KIND if status == "reported" else None,
                   max(at, now_ms()), inc["id"]))
+    # 끝난 사고는 모두 24·48·72시간 확인을 예약 (followups.py, 사용자 결정 2026-11-16)
+    followups.start_in_transaction(conn, inc, at)
 
 
 def _report(conn, inc, by, at, target_ids, result, late=False):
@@ -279,17 +303,63 @@ def _report(conn, inc, by, at, target_ids, result, late=False):
 
 
 def self_ok(conn, user_id, incident_id, now=None):
-    """E-01 '괜찮아요' (only a detection target of that home)."""
+    """E-01 '괜찮아요' (only a detection target of that home).
+
+    2026-11-16 (사용자 결정 9): this alone no longer closes the incident. It records the answer time - so the 60-second
+    family alert does not go out - stops a running simulated-report countdown (as closing did before) and starts the
+    injury questions (injury.py). The incident closes when they end without a warning answer, or 10 minutes later."""
+    import injury
     now = now_ms() if now is None else now
     with db.transaction(conn):
         me, inc = _load(conn, user_id, incident_id)
         if me["id"] not in _victims(conn, inc["home_id"]):
             raise AccountError(403, "이 집의 감지 대상자만 응답할 수 있어요.")
         _ended(inc)
-        _terminate(conn, inc, "closed", "self", me["id"], now, _response_for(inc, now))
+        if inc["self_ok_at"] is not None:
+            return   # 두 번 누름
+        conn.execute("""UPDATE incidents SET self_ok_at = ?, response = ?, auto_report_at = NULL, updated_at = ?
+                        WHERE id = ?""", (now, _response_for(inc, now), now, inc["id"]))
         _log(conn, inc["id"], now, "self_ok", me["id"])
+        injury.start_in_transaction(conn, inc["id"], now)
         if inc["family_notified_at"]:
             _notify_family(conn, inc, "self_ok", me["id"], now)
+
+
+def close_self_in_transaction(conn, inc, user_id, now, action):
+    """Close after the injury questions (injury_done) or 10 minutes after '괜찮아요' (injury_incomplete): result 'self'."""
+    inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (inc["id"],)).fetchone()
+    if inc["status"] in TERMINAL:
+        return
+    by = user_id or conn.execute("SELECT user_id FROM incident_log WHERE incident_id = ? AND action = 'self_ok' ORDER BY id DESC LIMIT 1",
+                                 (inc["id"],)).fetchone()
+    by = by if isinstance(by, str) or by is None else by[0]
+    _terminate(conn, inc, "closed", "self", by, now, inc["response"] or _response_for(inc, now))
+    _log(conn, inc["id"], now, action, by)
+    if inc["family_notified_at"]:
+        _notify_family(conn, inc, action, by, now)
+
+
+def raise_help_in_transaction(conn, inc, user_id, now, kind="injury_red"):
+    """A warning answer in the injury questions: like '도움이 필요해요' - the family is alerted and the simulated report
+    countdown runs (180 s). While a family member is checking, that member is told instead."""
+    inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (inc["id"],)).fetchone()
+    if inc["status"] in TERMINAL:
+        return
+    if inc["status"] == "checking":
+        _log(conn, inc["id"], now, kind, user_id)
+        _notify(conn, inc, [inc["checked_by"]], kind, user_id, now)
+        _push(conn, inc, [inc["checked_by"]], "help", now)
+        return
+    first_alert = inc["status"] == "detected"
+    if first_alert:
+        conn.execute("""UPDATE incidents SET status = 'help', family_notified_at = ?, auto_report_at = ?, updated_at = ?
+                        WHERE id = ?""", (now, now + AUTO_REPORT_MS, now, inc["id"]))
+    else:
+        conn.execute("""UPDATE incidents SET status = 'help', auto_report_at = COALESCE(auto_report_at, ?), updated_at = ?
+                        WHERE id = ?""", (now + AUTO_REPORT_MS, now, inc["id"]))
+    _log(conn, inc["id"], now, kind, user_id)
+    _notify_family(conn, inc, kind, user_id, now, sms=first_alert)
+    _push(conn, inc, _family(conn, inc), "help", now)   # 휴대폰 알림 종류는 '도움 요청'과 같음 (DB 규칙의 종류 목록)
 
 
 def self_help(conn, user_id, incident_id, now=None):
@@ -313,6 +383,7 @@ def self_help(conn, user_id, incident_id, now=None):
         conn.execute("UPDATE incidents SET response = ?, updated_at = ? WHERE id = ?",
                      (_response_for(inc, now), now, inc["id"]))
         _log(conn, inc["id"], now, "help", me["id"], n)
+        injury.start_in_transaction(conn, inc["id"], now)   # 도움 요청 뒤에도 부상 질문을 이어서 (답은 가족에게 보임)
         # 문자는 가족에게 처음 알릴 때만 (무응답 알림을 이미 보냈으면 앱 알림만)
         _notify_family(conn, inc, "help", me["id"], now, n=n, sms=first_alert)
         if n == 1:   # 푸시는 첫 도움 요청 때 (다시 누르면 앱 알림만)
@@ -407,11 +478,17 @@ LOG_TEXT = {
     "checker_left": "확인하던 가족이 그룹을 떠나 다른 가족의 확인을 기다려요",
     "no_response": "60초 동안 응답이 없어 가족에게 알렸어요",
     "self_ok": "{name}님이 괜찮다고 응답했어요",
+    "injury_red": "{name}님이 부상 확인에서 위험한 답을 해 가족에게 알렸어요",
+    "injury_done": "{name}님이 부상 확인을 마쳐 사고가 종료됐어요",
+    "injury_incomplete": "부상 확인을 마치지 않아 10분 뒤 사고를 종료했어요",
     "help": "{name}님이 도움이 필요하다고 응답했어요 ({n}번째)",
     "checked": "{name}님이 확인했어요",
     "closed": "{name}님이 괜찮은 것을 확인하고 종료했어요",
     "reported": "{name}님이 119에 신고했어요",
     "auto_reported": "아무도 확인하지 않아 자동으로 119에 신고했어요",
+    "call119_pressed": "{name}님이 119 전화 버튼을 눌렀어요 (통화했는지는 앱이 알 수 없어요)",
+    "followup_symptom": "{name}님이 낙상 뒤 '증상이 생겼어요'를 눌렀어요",
+    "device_help": "감지 폰에서 도움을 요청해 가족에게 알렸어요",
 }
 LATE_SUFFIX = " (서버가 늦게 처리했어요)"
 
@@ -424,7 +501,7 @@ def log_text(action, name, n=None, late=False):
     return LOG_TEXT.get(action, action).format(name=name or "가족", n=n or 1) + (LATE_SUFFIX if late else "")
 
 
-def _incident_dict(conn, inc, names):
+def _incident_dict(conn, inc, names, viewer_id=None):
     helps = [r["at"] for r in conn.execute("SELECT at FROM incident_help WHERE incident_id = ? ORDER BY at", (inc["id"],))]
     targets = [r["user_id"] for r in conn.execute("SELECT user_id FROM incident_targets WHERE incident_id = ?", (inc["id"],))]
     dismissed = {r["user_id"]: True for r in conn.execute("SELECT user_id FROM incident_dismissals WHERE incident_id = ?",
@@ -445,6 +522,17 @@ def _incident_dict(conn, inc, names):
         "reportedBy": inc["reported_by"], "reportedAt": inc["reported_at"], "reportedTargetIds": targets,
         "reportKind": inc["report_kind"], "recognizedId": inc["recognized_id"],
         "source": inc["source"], "dismissed": dismissed, "log": log, "photos": photos,
+        "selfOkAt": inc["self_ok_at"],
+        # 낙상 직후 부상 확인 (injury.py). 질문을 시작하지 않은 사고는 None
+        "injury": injury.summary(conn, inc["id"]),
+        # 사고 중 자세 (posture.py): 누운 자세 확인·사람 못 찾음·미확인만. 기립은 항상 미확인
+        "posture": posture_mod.summary(conn, inc, now_ms()),
+        # 낙상 뒤 24·48·72시간 확인 (followups.py). 끝나지 않은 사고는 None
+        "tracking": followups.summary(conn, inc),
+        # 출혈 관련 약 한 줄 ('yes'/'no'): 본인 것, 그리고 미리 공유에 동의한 대상자 것만 (없으면 보이지 않음)
+        "medShare": medications.shared_lines(conn, inc["id"], viewer_id) if viewer_id else {},
+        # 사고 뒤 기록 (care.py): 실제 119 통화 기록(그룹 모두), 진료 기록(본인·입력자, 공유 동의 시 가족), 통화 여부 한 번 묻기
+        **(care.for_incident(conn, inc, viewer_id) if viewer_id else {"calls119": [], "care": [], "call119Prompt": False}),
     }
 
 
@@ -456,6 +544,6 @@ def state_part(conn, user_id, group_id):
     rows = conn.execute("""SELECT * FROM incidents WHERE group_id = ?
                            ORDER BY (status IN ('closed', 'reported')), detected_at DESC LIMIT ?""",
                         (group_id, STATE_INCIDENT_LIMIT)).fetchall()
-    incidents = [_incident_dict(conn, r, names) for r in rows]
+    incidents = [_incident_dict(conn, r, names, user_id) for r in rows]
     notifs = alerts.for_user(conn, user_id, group_id, names, STATE_NOTIF_LIMIT)
     return incidents, notifs

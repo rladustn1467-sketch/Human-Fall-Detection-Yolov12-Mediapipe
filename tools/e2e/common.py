@@ -17,6 +17,12 @@ class CopyServer:
     def __init__(self, port, extra_env=None):
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
+        # 다른 서버(데모 서버 등)가 이미 이 포트를 쓰면 그 서버를 시험하게 되므로 멈춤 (2026-11-20 실제로 겪음)
+        import socket
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                raise SystemExit(f"포트 {port}를 다른 서버가 쓰고 있어요. 그 서버(데모 서버 등)를 끄고 다시 시험해 주세요.")
         self.tmp = tempfile.TemporaryDirectory(prefix="fall_e2e_")
         self.dir = Path(self.tmp.name) / "server"
         shutil.copytree(REPO / "server", self.dir, ignore=shutil.ignore_patterns(

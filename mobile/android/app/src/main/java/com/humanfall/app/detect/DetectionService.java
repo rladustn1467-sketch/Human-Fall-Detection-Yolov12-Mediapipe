@@ -174,17 +174,26 @@ public class DetectionService extends LifecycleService {
 
     // ---- 상태 신호 (예약은 항상 하나만) ----
     private ScheduledFuture<?> nextBeat;
+    /** 사고가 열린 동안 상태 신호에 붙일 자세 요약 (4단계) */
+    private final PostureWindow posture = new PostureWindow();
 
     private synchronized void beatNow() {
+        beatIn(0);
+    }
+
+    private synchronized void beatIn(int seconds) {
         if (linkExec.isShutdown()) return;
         if (nextBeat != null) nextBeat.cancel(false);
-        nextBeat = linkExec.schedule(this::beat, 0, TimeUnit.SECONDS);
+        nextBeat = linkExec.schedule(this::beat, seconds, TimeUnit.SECONDS);
     }
 
     private void beat() {
         int next = FALLBACK_BEAT_SECONDS;
         try {
-            next = link.heartbeat(DetectorRuntime.cameraOk(), DeviceHealth.read(this));
+            boolean cameraOk = DetectorRuntime.cameraOk();
+            JSONObject seen = posture.take(cameraOk);   // 묻지 않을 때도 비워서 지난 프레임이 쌓이지 않게
+            next = link.heartbeat(cameraOk, DeviceHealth.read(this), link.reportPosture ? seen : null);
+            notifyFollowup();
             if (heartbeatOverride > 0) next = heartbeatOverride;
             main.post(this::followServer);
         } catch (RuntimeException e) {
@@ -195,6 +204,18 @@ public class DetectionService extends LifecycleService {
                 if (!linkExec.isShutdown()) nextBeat = linkExec.schedule(this::beat, next, TimeUnit.SECONDS);
             }
         }
+    }
+
+    /** 감지 전용 공기계만: 낙상 뒤 확인 시간이면 이 폰에도 알림 한 번 (확인마다). '이 휴대폰'은 웹앱이 알림 */
+    private long notifiedFollowup = -1;
+
+    private void notifyFollowup() {
+        JSONObject due = link.followupDue;
+        if (due == null || DetectorActivity.MODE_SELF.equals(DetectorActivity.savedMode(this))) return;
+        long id = due.optLong("followupId", -1);
+        if (id < 0 || id == notifiedFollowup) return;
+        notifiedFollowup = id;
+        FollowupActivity.notifyDue(this, due.optString("incidentId"), due.optInt("phase"));
     }
 
     /** Main thread: camera on/off as the server says; stop when the device was deleted in the app. */
@@ -389,6 +410,7 @@ public class DetectionService extends LifecycleService {
         }
         st.lastAnalyzedAt = System.currentTimeMillis();
         st.persons = s.persons;
+        posture.add(s.persons, s.posture);
         if (s.setup != null) {
             st.setup = s.setup;
             st.preview = s.preview;
@@ -482,6 +504,16 @@ public class DetectionService extends LifecycleService {
             try {
                 JSONObject r = link.sendFallOrKeep(eventId, jpeg);
                 DetectorRuntime.STATE.lastFallResult = r == null ? "kept" : (r.optBoolean("image_saved") ? "sent+photo" : "sent");
+                // 감지 전용 공기계: 이 폰에서 바로 부상 질문 화면 (2-2단계). '이 휴대폰'(본인 폰)은 웹앱 화면이 물음
+                String incidentId = r == null ? "" : r.optString("incident_id", "");
+                if (!incidentId.isEmpty()) {
+                    // 사고가 열림: 다음 상태 신호까지 기다리지 않고 10초 뒤부터 자세 요약을 보냄 (4단계)
+                    link.reportPosture = true;
+                    beatIn(10);
+                }
+                if (!incidentId.isEmpty() && !DetectorActivity.MODE_SELF.equals(DetectorActivity.savedMode(this))) {
+                    FallQuestionActivity.open(this, incidentId);
+                }
                 Log.i(TAG, "낙상 전송 event=" + eventId.substring(0, 8) + " 결과=" + (r == null ? "보관(네트워크)" : r.toString()));
             } catch (DeviceLink.Revoked e) {
                 DetectorRuntime.STATE.lastFallResult = "revoked";

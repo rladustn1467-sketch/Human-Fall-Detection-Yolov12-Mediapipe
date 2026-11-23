@@ -329,6 +329,15 @@
     /* 프로필 · 감지 대상자 */
     updateProfile(personId, patch) { commit(st => Object.assign(person(st, personId), patch)); },
     setPref(personId, key, val) { commit(st => { person(st, personId).prefs[key] = val; }); },
+    /* 건강 정보 동의 (테스트 모드: 화면 흐름만. 실제 모드는 SERVER_ACTIONS) */
+    setConsent(kind, granted) {
+      commit(st => {
+        const me = person(st, st.meId || meId);
+        if (!me) return;
+        me.medConsent = me.medConsent || {};
+        me.medConsent[kind] = { granted: !!granted, at: Date.now(), version: 'test' };
+      });
+    },
     enableTarget(personId, info) {
       commit(st => {
         const p = person(st, personId);
@@ -525,7 +534,7 @@
        다른 앱을 보다가 돌아왔을 때 바로 서버 상태를 다시 받음 (테스트 모드의 탭 간 저장소 공유를 대신함) */
     const REFRESH_MS = 5000;          // 평소
     const ACTIVE_REFRESH_MS = 2000;   // 진행 중인 낙상 사고가 있을 때 (가족 확인·응답을 빨리 반영)
-    const DATA_KEYS = ['groups', 'people', 'homes', 'devices', 'incidents', 'history', 'notifs'];
+    const DATA_KEYS = ['groups', 'people', 'homes', 'devices', 'incidents', 'history', 'notifs', 'manualFalls', 'prevention'];
     const dataOf = st => JSON.stringify(DATA_KEYS.map(k => st && st[k]));
     let refreshing = false;
     /* 서버 연결이 끊기면 화면 맨 위에 알림: 지금 보이는 상태(예: '감지 중 · 모두 정상')가 최신이 아닐 수 있음.
@@ -620,6 +629,38 @@
         applyServer(await API.updateProfile(body));
       },
       async setPref(personId, key, val) { applyServer(await API.setPref(key, !!val)); },
+      async setConsent(kind, granted) { applyServer(await API.setConsent(kind, granted)); },
+      /* 낙상 뒤 확인 (followup.js, followups.py). answerFollowup 돌려주는 값: {result, reasons, duplicate} */
+      async answerFollowup(id, answers, uid, subjectId) {
+        const data = await API.answerFollowup(id, answers, uid, subjectId);
+        applyServer(data);
+        return data.followup;
+      },
+      async endTracking(incidentId, reason) { applyServer(await API.endTracking(incidentId, reason)); },
+      async followupSymptom(incidentId) { applyServer(await API.followupSymptom(incidentId)); },
+      /* 예방 탭 (prevent.js, prevention.py) */
+      async preventEntry(kind, answers) { applyServer(await API.preventEntry(kind, answers)); },
+      async logExercise(day, program) { applyServer(await API.logExercise(day, program)); },
+      async deleteExercise(id) { applyServer(await API.deleteExercise(id)); },
+      async cheer(to, week) { applyServer(await API.cheer(to, week)); },
+      /* 진료용 기록의 직접 추가한 낙상 (record.js, manual_falls.py) */
+      async addManualFall(body) { applyServer(await API.addManualFall(body)); },
+      async deleteManualFall(id) { applyServer(await API.deleteManualFall(id)); },
+      /* 사고 뒤 기록 (records.js, care.py) */
+      async call119Pressed(incidentId) { applyServer(await API.call119Pressed(incidentId)); },
+      async call119Prompt(incidentId, choice, details) { applyServer(await API.call119Prompt(incidentId, choice, details)); },
+      async addCall119(incidentId, body) { applyServer(await API.addCall119(incidentId, body)); },
+      async updateCall119(id, body) { applyServer(await API.updateCall119(id, body)); },
+      async deleteCall119(id) { applyServer(await API.deleteCall119(id)); },
+      async addCare(incidentId, body) { applyServer(await API.addCare(incidentId, body)); },
+      async updateCare(id, body) { applyServer(await API.updateCare(id, body)); },
+      async deleteCare(id) { applyServer(await API.deleteCare(id)); },
+      /* 부상 질문 답 → 서버 상태 반영. 돌려주는 값: {red, done, duplicate} */
+      async answerInjury(incidentId, item, answer, uid) {
+        const data = await API.answerInjury(incidentId, item, answer, uid);
+        applyServer(data);
+        return data.injury;
+      },
       /* 처음 설정 완료: 건강 정보 + 집 + 현관 출입 방식·비밀번호를 서버가 한 번에 저장 (전부 저장되거나 전부 취소) */
       async finishSetup({ info, home, entrances }) { applyServer(await API.finishSetup(info, home, entrances)); },
       async linkHome(personId, homeId) { applyServer(await API.linkHome(homeId)); },

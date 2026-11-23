@@ -26,6 +26,7 @@ import time
 import accounts
 import alerts
 import db
+import posture as posture_mod
 import incidents
 from accounts import AccountError
 
@@ -180,6 +181,9 @@ def pair(conn, code, ip, app_version=None, now=None, mode=None):
                           _token_hash(token), row["created_by"], now, _clean_version(app_version),
                           row["created_by"] if mode == "self" else None))
             conn.execute("UPDATE device_pairings SET used_at = ?, device_id = ? WHERE code = ?", (now, device_id, code))
+            if mode == "self":
+                # 이 폰은 이제 집에 둔 감지 기기: 주인의 위치 공유는 끝냄 (location.py)
+                conn.execute("DELETE FROM location_shares WHERE user_id = ?", (row["created_by"],))
             alerts.tell_home(conn, row["home_id"], row["created_by"], "감지 기기를 추가했어요", now)
     if error:
         raise error
@@ -213,8 +217,10 @@ def _clean_health(health):
     return battery, flag(health.get("charging")), flag(health.get("hot"))
 
 
-def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None):
-    """Status signal. Returns what the device must follow: detection on/off, location, signal interval."""
+def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None, posture_report=None):
+    """Status signal. Returns what the device must follow: detection on/off, location, signal interval.
+    While an incident is open in its home the device is asked for a signal every 10 s with a posture summary
+    (posture.py, 4단계); the summary is stored only then, and only from a device that is detecting."""
     now = now_ms() if now is None else now
     if not isinstance(camera_ok, bool):
         raise AccountError(400, "카메라 상태 값을 확인해 주세요.", "cameraOk")
@@ -226,7 +232,15 @@ def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None):
                                            battery_percent = ?, charging = ?, hot = ? WHERE id = ?""",
                      (now, int(camera_ok), now if changed else device["camera_changed_at"],
                       _clean_version(app_version), battery, charging, hot, device["id"]))
-    return {"enabled": bool(device["enabled"]), "location": device["location"], "heartbeatSeconds": HEARTBEAT_SECONDS}
+        incident_id = posture_mod.open_incident(conn, device["home_id"])
+        report = posture_mod.clean(posture_report)
+        if incident_id and report and device["enabled"]:
+            posture_mod.record_in_transaction(conn, incident_id, device["id"], report["posture"] if camera_ok else "unknown",
+                                              report["persons"], now)
+    import followups   # 낙상 뒤 확인: 감지 전용 공기계가 답할 수 있는 확인 (5-2단계)
+    return {"enabled": bool(device["enabled"]), "location": device["location"],
+            "heartbeatSeconds": posture_mod.REPORT_SECONDS if incident_id else HEARTBEAT_SECONDS,
+            "postureReport": bool(incident_id), "followupDue": followups.device_due(conn, device)}
 
 
 def set_enabled_by_device(conn, device, enabled, now=None):
@@ -274,9 +288,16 @@ def incident_for_fall(conn, device, event_id, now=None, age_ms=None):
     family is then alerted at once and still has their full time, instead of an automatic report on arrival."""
     now = now_ms() if now is None else now
     late = age_ms if isinstance(age_ms, int) and not isinstance(age_ms, bool) and age_ms > 0 else 0
+    detected_at = now - min(late, incidents.SELF_WINDOW_MS)
     incident_id, _created = incidents.create(conn, device["home_id"], device["location"], "device",
                                              source_ref=device["id"], dedupe_key=f"device:{device['id']}:{event_id}",
-                                             now=now, detected_at=now - min(late, incidents.SELF_WINDOW_MS))
+                                             now=now, detected_at=detected_at)
+    # 낙상 자체가 '누운 자세'를 본 것 (같은 이벤트를 다시 보낸 경우는 한 번만)
+    with db.transaction(conn):
+        seen = conn.execute("""SELECT 1 FROM incident_posture WHERE incident_id = ? AND device_id = ? AND source = 'fall_event'
+                               AND observed_at = ?""", (incident_id, device["id"], detected_at)).fetchone()
+        if not seen:
+            posture_mod.record_in_transaction(conn, incident_id, device["id"], "lying", None, detected_at, "fall_event")
     return incident_id
 
 

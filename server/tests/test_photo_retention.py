@@ -58,8 +58,19 @@ class PhotoRetentionApiTest(unittest.TestCase):
         return check()
 
     def self_ok(self, iid):
+        """'괜찮아요' 뒤 부상 질문을 위험 없이 마쳐 사고를 닫음. 2026-11-16 (사용자 결정 9): '괜찮아요'만으로는 닫히지 않음"""
         status, _, data = self.a.call("POST", f"/api/v2/incidents/{iid}/self-ok")
         self.assertEqual(status, 200, data)
+        for n in range(12):
+            inc = next(i for i in data["state"]["incidents"] if i["id"] == iid)
+            if inc["status"] in ("closed", "reported"):
+                return
+            item = inc["injury"]["next"]
+            value = "none" if item == "pain" else "yes" if item == "getup" else "no"
+            status, _, data = self.a.call("POST", f"/api/v2/incidents/{iid}/answers",
+                                          {"item": item, "answer": value, "uid": f"photo{iid[-8:]}{n:04d}"})
+            self.assertEqual(status, 200, data)
+        self.fail("부상 질문을 마쳐도 사고가 닫히지 않음")
 
     def test_old_event_photo_of_a_closed_incident(self):
         # 운영 노트북과 같은 경로: /api/events (incident 방식 기기) → 사고 + 사진 (사진 이름 = event_id)

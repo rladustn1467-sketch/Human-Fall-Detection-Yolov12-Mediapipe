@@ -44,7 +44,8 @@
     const [y, m, d] = birth.split('-');
     return `${y}년 ${+m}월 ${+d}일 (만 ${age(birth)}세)`;
   }
-  function listLabel(arr) { if (arr == null) return '미등록'; if (!arr.length) return '없음'; return arr.join(', '); }
+  /* 목록 표시. 약 항목은 {label} (medications.py 가 만든 "와파린 (Warfarin) — 항응고제 · …") */
+  function listLabel(arr) { if (arr == null) return '미등록'; if (!arr.length) return '없음'; return arr.map(x => (x && typeof x === 'object' ? (x.label || x.text) : x)).join(', '); }
   function fmtPhone(v) {
     const d = String(v || '').replace(/\D/g, '');
     if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
@@ -430,7 +431,8 @@
   const addr = h => (h && h.address) ? h.address : '주소 미등록';
   const pwLabel = v => v ? '등록됨' : '미등록';
   const SUGGEST_COND = ['고혈압', '당뇨', '심장질환', '골다공증', '관절염', '치매'];
-  const SUGGEST_MED = ['혈압약', '당뇨약', '혈전용해제', '골다공증약'];
+  // '혈전용해제'는 병원 주사약(이미 생긴 혈전을 녹이는 약)이라 뺌. 피를 묽게 하는 약은 약 이름 검색으로 (meds.js)
+  const SUGGEST_MED = ['혈압약', '당뇨약', '골다공증약'];
 
   FD.UI = {
     addr, pwLabel, SUGGEST_COND, SUGGEST_MED,

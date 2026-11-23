@@ -61,7 +61,9 @@
     for (let i = 0; i < 10 && !Sel().incident(id); i++) { await FD.Store.refresh(); await wait(500); }
     const inc = Sel().incident(id);
     if (!inc) { R.go('/notifications'); return; }
-    if (Sel().isTerminal(inc)) R.go('/history/' + inc.id);
+    // 끝난 사고: 지금 답할 낙상 뒤 확인이 있으면 그 화면, 아니면 사고 기록 (followup.js)
+    const due = FD.Followup && FD.Followup.dueCheck(inc);
+    if (Sel().isTerminal(inc)) R.go(due ? '/followup/' + due.id : '/history/' + inc.id);
     else if (FD.Emergency) FD.Emergency.open(inc.id);
   }
   async function takeOpened() {

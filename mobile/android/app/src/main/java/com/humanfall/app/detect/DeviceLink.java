@@ -298,7 +298,14 @@ public final class DeviceLink {
         store.putAll(v);
     }
 
+    /** 서버가 열린 사고 동안 자세 요약을 상태 신호에 붙여 달라고 함 (4단계). 자기 낙상을 보낸 직후에도 켬 */
+    public volatile boolean reportPosture;
+    /** 서버가 알려 준 지금 답할 낙상 뒤 확인 {incidentId, followupId, phase} (5-2단계). 없으면 null */
+    public volatile JSONObject followupDue;
+
     private void applyAnswer(JSONObject body) {
+        if (body.has("postureReport")) reportPosture = body.optBoolean("postureReport", false);
+        if (body.has("postureReport")) followupDue = body.optJSONObject("followupDue");   // 상태 신호 응답에만 있음
         // 서버의 켜짐/꺼짐은 따르지 않음 (감지는 이 기기에서만 켜고 끔). 다르면 이 기기의 값을 서버에 다시 알림
         if (body.has("enabled") && body.optBoolean("enabled", true) != enabled) syncToSend = true;
         String loc = body.optString("location", "");
@@ -335,6 +342,11 @@ public final class DeviceLink {
 
     /** One status signal; never throws. Returns seconds until the next one. */
     public int heartbeat(boolean cameraOk, Health health) {
+        return heartbeat(cameraOk, health, null);
+    }
+
+    /** posture: PostureWindow summary, only while an incident is open (null = not asked). */
+    public int heartbeat(boolean cameraOk, Health health, JSONObject posture) {
         String token = token();
         if (token == null) return DEFAULT_HEARTBEAT_SECONDS;
         Response r;
@@ -347,6 +359,7 @@ public final class DeviceLink {
                 body.put("charging", health.charging);
                 body.put("hot", health.hot);
             }
+            if (posture != null) body.put("posture", posture);
             r = post(base(), "/api/v2/device/heartbeat", body, token);
         } catch (IOException | JSONException e) {
             logFailure("상태 신호", e);
@@ -458,6 +471,102 @@ public final class DeviceLink {
             }
         }
         return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+    }
+
+    // ---- 낙상 직후 부상 질문 (2-2단계, 서버 injury.py) ----
+    /** What the question screen shows for this incident: {ask, next, stop, reason}. */
+    public JSONObject injuryState(String incidentId) throws Revoked, IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("incident_id", incidentId);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        return injuryCall("/api/v2/device/injury/state", body);
+    }
+
+    /** One answer from this phone (uid: same on retries; ageMs: how long ago it was given, when sent late). */
+    public JSONObject injuryAnswer(String incidentId, String item, String answer, String uid, long ageMs) throws Revoked, IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("incident_id", incidentId);
+            body.put("item", item);
+            body.put("answer", answer);
+            body.put("uid", uid);
+            if (ageMs > 0) body.put("ageMs", ageMs);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        return injuryCall("/api/v2/device/injury/answer", body);
+    }
+
+    // ---- 낙상 뒤 24·48·72시간 확인 (5-2단계, 서버 followups.py) ----
+    /** {ask, followupId, phase, questions, reason}: what this phone may ask for the incident now. */
+    public JSONObject followupState(String incidentId) throws Revoked, IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("incident_id", incidentId);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        return injuryCall("/api/v2/device/followup/state", body);
+    }
+
+    /** One whole check answered on this phone (uid: same on retries, saved once). */
+    public JSONObject followupAnswer(String incidentId, long followupId, JSONObject answers, String uid) throws Revoked, IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("incident_id", incidentId);
+            body.put("followup_id", followupId);
+            body.put("answers", answers);
+            body.put("uid", uid);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        return injuryCall("/api/v2/device/followup/answer", body);
+    }
+
+    /** '도와 주세요' 버튼·음성 '도와줘' (6단계): 넘어진 직후면 사고의 도움 요청, 낙상 뒤 확인이면 가족에게 알림 */
+    public JSONObject injuryHelp(String incidentId) throws Revoked, IOException {
+        return helpCall("/api/v2/device/injury/help", incidentId);
+    }
+
+    public JSONObject followupHelp(String incidentId) throws Revoked, IOException {
+        return helpCall("/api/v2/device/followup/help", incidentId);
+    }
+
+    private JSONObject helpCall(String path, String incidentId) throws Revoked, IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("incident_id", incidentId);
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        JSONObject r = injuryCall(path, body);
+        if (r.has("error")) throw new IOException("help " + r.optInt("error"));
+        return r;
+    }
+
+    private JSONObject injuryCall(String path, JSONObject body) throws Revoked, IOException {
+        String token = token();
+        if (token == null) throw new Revoked("not paired");
+        Response r = post(base(), path, body, token);
+        if (r.status == 401) {
+            markRevoked();
+            throw new Revoked(r.message("401"));
+        }
+        if (r.status >= 500) throw new IOException("HTTP " + r.status);
+        if (r.status != 200) {
+            JSONObject err = new JSONObject();
+            try {
+                err.put("error", r.status);
+                err.put("message", r.message("HTTP " + r.status));
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
+            return err;   // 409 (이미 끝남·본인 폰 응답) 등: 화면이 상태를 다시 물어봄
+        }
+        return r.body;
     }
 
     // ---- 낙상 ----

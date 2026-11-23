@@ -14,10 +14,11 @@ import java.util.Map;
 
 /**
  * Minimal HTTP/1.1 server for unit tests (copied from android/ EventApiTest), built on java.net.ServerSocket only (unit tests compile
- * against the Android API, which has no com.sun.net.httpserver). One request per connection.
+ * against the Android API, which has no com.sun.net.httpserver). One request per connection. Public for the
+ * location/ tests too.
  */
-final class FakeHttpServer implements AutoCloseable {
-    interface Handler {
+public final class FakeHttpServer implements AutoCloseable {
+    public interface Handler {
         /** Returns {status code, JSON body}. headers keys are lower case. */
         Object[] handle(String method, String path, Map<String, String> headers, String body) throws Exception;
     }
@@ -25,7 +26,7 @@ final class FakeHttpServer implements AutoCloseable {
     private final ServerSocket socket;
     private final Thread thread;
 
-    FakeHttpServer(Handler handler) throws IOException {
+    public FakeHttpServer(Handler handler) throws IOException {
         socket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
         thread = new Thread(() -> {
             while (!socket.isClosed()) {
@@ -40,7 +41,7 @@ final class FakeHttpServer implements AutoCloseable {
         thread.start();
     }
 
-    int port() {
+    public int port() {
         return socket.getLocalPort();
     }
 

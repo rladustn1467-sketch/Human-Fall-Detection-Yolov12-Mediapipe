@@ -128,7 +128,7 @@
       return `<div class="phone-card${on_ ? ' is-on' : ''}"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block">${on_ ? '<i class="live-dot"></i>' : ''}이 휴대폰${s.location ? ' · ' + esc(s.location) : ''}</span><span class="phone-card__s" style="display:block">${sub}</span></span>
         <button class="btn btn--sm${on_ ? '' : ' btn--primary'}"${on_ ? ' style="background:rgba(255,255,255,.2);color:#fff"' : ''} data-action="home.self">상태 보기</button></div>`;
     }
-    return `<div class="phone-card"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block">이 휴대폰으로 감지하기</span><span class="phone-card__s" style="display:block">연결 코드 없이 이 휴대폰을 바로 연결해요</span></span>
+    return `<div class="phone-card"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block">이 휴대폰으로 감지하기</span><span class="phone-card__s" style="display:block">짧은 확인 뒤 이 휴대폰으로 바로 감지해요</span></span>
       <button class="btn btn--primary btn--sm" data-action="home.self">연결하기</button></div>`;
   }
   on('home.self', () => FD.DeviceConnect.self.start());
@@ -217,6 +217,7 @@
     return `<header class="home-head"><button class="icon-btn home-head__bell" data-action="notif.open" aria-label="알림${unread ? ` (읽지 않은 알림 ${unread}개)` : ''}">${ic('bell')}${unread ? '<i class="home-head__dot" aria-hidden="true"></i>' : ''}</button><p class="home-head__hello">${hello}, ${esc(me.name)}님</p><h1 class="home-head__title">${esc(Sel.group(me.groupId) ? Sel.group(me.groupId).name : '낙상 감지')}</h1></header>
       <div class="home-body">
         ${incs.map(i => incidentBanner(i, me)).join('')}
+        ${FD.Followup ? FD.Followup.homeCards(me) : ''}
         <section aria-labelledby="det-h"><div class="section__head"><h2 class="section__title" id="det-h">감지 현황</h2></div>${homesSection(me)}</section>
         ${phoneCard(me)}
         ${td.length ? `<section class="todo-card" aria-label="설정 미완료"><p class="todo-card__head">${ic('list-check')} 아직 입력하지 않은 정보가 있어요</p>
@@ -230,7 +231,8 @@
    * ---------------------------------------------------------- */
   const NOTIF_ICON = { family_alert: 'triangle-exclamation', help: 'hand', self_ok: 'user-check', checked: 'user-check',
     closed: 'circle-check', reported: 'truck-medical', auto_reported: 'truck-medical', redetected: 'person-falling',
-    checking_reminder: 'clock', checker_left: 'triangle-exclamation', device_problem: 'triangle-exclamation', device_back: 'circle-check', device_low_battery: 'battery-quarter', home_changed: 'house', member_joined: 'user-plus', member_removed: 'user-minus' };
+    checking_reminder: 'clock', checker_left: 'triangle-exclamation', followup_due: 'clipboard-check', followup_reminder: 'clipboard-check',
+    followup_missed: 'triangle-exclamation', followup_now: 'triangle-exclamation', followup_today: 'hospital', followup_symptom: 'triangle-exclamation', device_problem: 'triangle-exclamation', device_back: 'circle-check', device_low_battery: 'battery-quarter', home_changed: 'house', member_joined: 'user-plus', member_removed: 'user-minus' };
   on('notif.open', () => R.go('/notifications'));
   on('notif.item', el => {
     const inc = Sel.incident(el.dataset.inc);
@@ -382,6 +384,7 @@
       return head + `<div class="card" style="margin:0 18px 8px">${historyRow(x)}</div>`;
     }).join('');
     return `${UI.subHeader('낙상 이력')}
+      ${FD.Record ? FD.Record.historyEntry(me) : ''}
       <div class="filter-bar" role="group" aria-label="집 필터" style="padding-top:12px;padding-bottom:4px">
         <button class="chip${filt.home === 'all' ? ' is-on' : ''}" data-action="hist.fh" data-v="all">전체 집</button>
         ${homes.map(h => `<button class="chip${filt.home === h.id ? ' is-on' : ''}" data-action="hist.fh" data-v="${h.id}">${esc(Sel.homeName(h, me))}</button>`).join('')}</div>
@@ -396,6 +399,13 @@
   /* ------------------------------------------------------------
    * S-03 낙상 이력 상세
    * ---------------------------------------------------------- */
+  /* 사고 기록의 출혈 관련 약 한 줄: 본인 것, 그리고 미리 공유에 동의한 대상자 것만 (서버 medShare) */
+  function medRows(x) {
+    return Object.keys(x.medShare || {}).map(id => {
+      const p = Sel.person(id); const line = FD.Meds.shareLine(x, id);
+      return p && line ? `<div class="kv__row"><span class="kv__k">${esc(p.name)} 약</span><span class="kv__v">${esc(line)}</span></div>` : '';
+    }).join('');
+  }
   R.register('/history/:id', p => {
     const x = Sel.historyItem(p.id);
     if (!x) return `${UI.subHeader('낙상 이력')}<div class="empty" style="margin-top:60px">이력을 찾을 수 없어요</div>`;
@@ -423,7 +433,11 @@
           <div class="kv__row"><span class="kv__k">응답 방식</span><span class="kv__v">${UI.RESPONSE_LABEL[x.response] || '-'}</span></div>
           <div class="kv__row"><span class="kv__k">결과</span><span class="kv__v"><span class="tag ${x.result === 'self' ? 'tag--ok' : x.result === 'family' ? 'tag--info' : 'tag--stop'}">${resultLabel(x)}</span></span></div>
           ${ender ? `<div class="kv__row"><span class="kv__k">처리</span><span class="kv__v">${ender}</span></div>` : ''}
+          ${medRows(x)}
         </div></div>
+        ${x.injury && FD.Emergency && FD.Emergency.injurySummary ? `<div style="margin-top:14px">${FD.Emergency.injurySummary(x, { light: true })}</div>` : ''}
+        ${FD.Followup ? FD.Followup.historySection(x) : ''}
+        ${FD.Records ? FD.Records.historySections(x) : ''}
         <section class="section"><div class="section__head"><h2 class="section__title">진행 기록</h2></div>
           <div class="card card--pad"><ul class="timeline" style="margin:0">${(x.log || []).map((l, i, a) => `<li class="${i === a.length - 1 ? 'is-end' : ''}"><time>${UI.clock(l.at)}</time><p>${esc(l.text)}</p></li>`).join('')}</ul></div></section>
       </div>`;

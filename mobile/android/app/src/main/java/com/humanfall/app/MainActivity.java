@@ -8,6 +8,7 @@ import com.getcapacitor.BridgeActivity;
 import com.humanfall.app.detect.DetectionService;
 import com.humanfall.app.detect.DetectorPlugin;
 import com.humanfall.app.detect.DetectorRuntime;
+import com.humanfall.app.location.LocationSharePlugin;
 import com.humanfall.app.push.AppVisibility;
 import com.humanfall.app.push.PushPlugin;
 
@@ -19,6 +20,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DetectorPlugin.class);
         // 가족 휴대폰 푸시 알림 (push/): 알림 권한·채널, FCM 토큰, 알림을 눌러 연 사고
         registerPlugin(PushPlugin.class);
+        // 가족 위치 공유 (location/): 화면이 꺼져도 위치를 보내는 서비스. 켜고 끄는 것은 웹앱의 설정 화면
+        registerPlugin(LocationSharePlugin.class);
+        // 진료용 기록을 PDF로 저장·인쇄 (안드로이드 인쇄 화면)
+        registerPlugin(PrintPlugin.class);
         super.onCreate(savedInstanceState);
         // 감지 기기로 연결된 폰: 앱을 켜면 감지를 이어서 함 (켜기/끄기는 서버 값대로, 카메라 권한이 있을 때만)
         if (DetectorRuntime.link(this).isPaired()) DetectionService.start(this, null);

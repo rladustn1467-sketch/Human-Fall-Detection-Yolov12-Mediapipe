@@ -75,6 +75,7 @@ class CreateTest(IncidentTestBase):
         self.assertEqual(self.count("incidents"), 1)
         self.assertIn("같은 집에서 다시 감지됐어요", [l["text"] for l in self.view(self.a, first)["log"]])
         incidents.self_ok(self.conn, self.a, first, now=T + 20 * S)
+        finish_injury_questions(self.conn, self.a, first, T + 25 * S)          # 결정 9: 질문까지 마쳐야 종료
         second = self.fall(at=T + 30 * S)                                      # 끝난 뒤에는 새 사고
         self.assertNotEqual(second, first)
         self.assertEqual(self.count("incidents"), 2)
@@ -88,6 +89,21 @@ class CreateTest(IncidentTestBase):
         self.assertAccountError(400, incidents.create, self.conn, self.home, "", "dev")
         self.assertAccountError(400, incidents.create, self.conn, self.home, "가" * 21, "dev")
         self.assertEqual(self.count("incidents"), 0)
+
+
+def finish_injury_questions(conn, user, iid, now):
+    """2026-11-16 (사용자 결정 9): '괜찮아요'만으로는 사고가 닫히지 않음. 부상 질문을 위험 없이 끝내면 닫힘.
+    예전 시험에서 '괜찮아요 = 종료'를 쓰던 곳은 이 도우미로 질문까지 마쳐 같은 '종료' 상태를 만든다."""
+    import injury
+    n = 0
+    while True:
+        cur = conn.execute("SELECT status FROM incidents WHERE id = ?", (iid,)).fetchone()["status"]
+        if cur in ("closed", "reported"):
+            return
+        nxt = injury.summary(conn, iid)["next"]
+        value = "none" if nxt == "pain" else "yes" if nxt == "getup" else "no"
+        n += 1
+        injury.answer(conn, user, iid, nxt, value, f"finish{iid}{n:04d}", now=now)
 
 
 class TimeTest(IncidentTestBase):
@@ -157,12 +173,21 @@ class ActionTest(IncidentTestBase):
         self.assertAccountError(403, incidents.self_ok, self.conn, self.b, iid, now=T + S)    # 가족은 응답 불가
         self.assertAccountError(404, incidents.self_ok, self.conn, self.c, iid, now=T + S)    # 다른 그룹
         incidents.self_ok(self.conn, self.a, iid, now=T + 30 * S)
+        # 2026-11-16 (결정 9): '괜찮아요'는 응답 시각만 남기고 부상 질문을 시작함. 사고는 아직 열려 있음
+        v = self.view(self.a, iid)
+        self.assertEqual((v["status"], v["response"], v["selfOkAt"], v["injury"]["state"], v["injury"]["next"]),
+                         ("detected", "within60", T + 30 * S, "asking", "breath"))
+        self.assertEqual(v["log"][-1]["text"], "가족에이님이 괜찮다고 응답했어요")
+        incidents.self_ok(self.conn, self.a, iid, now=T + 31 * S)            # 두 번 눌러도 그대로
+        incidents.tick(self.conn, T + 61 * S)
+        self.assertEqual(self.inc(iid)["status"], "detected")               # '괜찮아요' 뒤에는 60초 가족 알림이 없음
+        finish_injury_questions(self.conn, self.a, iid, T + 40 * S)        # 위험 없이 질문을 마치면 종료
         v = self.view(self.a, iid)
         self.assertEqual((v["status"], v["result"], v["closedBy"], v["response"], v["reportKind"]),
                          ("closed", "self", self.a, "within60", None))
-        self.assertEqual(v["log"][-1]["text"], "가족에이님이 괜찮다고 응답했어요")
+        self.assertEqual(v["log"][-1]["text"], "가족에이님이 부상 확인을 마쳐 사고가 종료됐어요")
         self.assertEqual(self.kinds(self.b), [])                             # 가족 알림 전이면 가족에게 알리지 않음
-        err = self.assertAccountError(409, incidents.self_ok, self.conn, self.a, iid, now=T + 31 * S)
+        err = self.assertAccountError(409, incidents.self_ok, self.conn, self.a, iid, now=T + 41 * S)
         self.assertEqual(err.message, "이미 신고되었거나 종료된 사고예요.")
 
     def test_take_over_and_close(self):
@@ -304,7 +329,8 @@ class PhotoRetentionTest(IncidentTestBase):
     def test_photos_of_ended_incidents_go_after_14_days_open_and_checking_stay(self):
         closed = self.fall(T)
         incidents.add_photo(self.conn, closed, "p_closed", now=T)
-        incidents.self_ok(self.conn, self.a, closed, now=T + 10 * S)                    # 종료 (closed)
+        incidents.self_ok(self.conn, self.a, closed, now=T + 5 * S)
+        finish_injury_questions(self.conn, self.a, closed, T + 10 * S)                 # 종료 (closed, 결정 9: 질문까지)
         reported = self.fall(T + 100 * S)
         incidents.add_photo(self.conn, reported, "p_reported", now=T + 100 * S)
         incidents.report(self.conn, self.b, reported, [self.a], now=T + 200 * S)        # 신고됨 (reported)
@@ -375,10 +401,13 @@ class ConcurrencyTest(IncidentTestBase):
     def test_report_and_self_ok_at_once(self):
         iid = self.fall()
         results = self.race((incidents.report, (self.b, iid, [])), (incidents.self_ok, (self.a, iid)))
-        self.assertEqual(sorted(results, key=str), [409, "ok"], results)
+        # 2026-11-16 (결정 9): '괜찮아요'가 사고를 닫지 않으므로, 먼저 눌려도 신고는 그대로 기록됨.
+        # 신고가 먼저면 '괜찮아요'는 409. 어느 쪽이든 사고는 한 번만 신고되고 대상자 기록도 하나
+        self.assertIn(sorted(results, key=str), ([409, "ok"], ["ok", "ok"]), results)
+        self.assertEqual(results[0], "ok")
         inc = self.inc(iid)
-        self.assertEqual(inc["status"], "reported" if results[0] == "ok" else "closed")
-        self.assertEqual(self.count("incident_targets"), 1 if results[0] == "ok" else 0)
+        self.assertEqual(inc["status"], "reported")
+        self.assertEqual(self.count("incident_targets"), 1)
 
     def test_same_event_from_two_requests(self):
         results = self.race(*[(lambda conn: legacy_devices.add(conn, "pc", self.home, "거실"), ())])

@@ -7,7 +7,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -64,7 +63,7 @@ public class DetectorActivity extends AppCompatActivity {
     private static final int REQ_NOTICE = 2;
     static final String HOW_TO_GET_CODE = "평소 쓰는 휴대폰에서 이 앱에 로그인한 뒤 홈 화면의 집에서 '기기 추가' → '안 쓰는 휴대폰'을 고르면 6자리 연결 코드가 나와요. 그 코드를 아래에 입력해 주세요.";
     // 웹앱(server/app/next/css/main.css)과 같은 색
-    static final int BG = 0xFFF4F1EA, INK = 0xFF1B2A30, PRIMARY = 0xFF1B6A72, OK = 0xFF2B8553, STOP = 0xFFC42F2A, MUTED = 0xFF5B6B70;
+    static final int BG = DetectUi.BG, INK = DetectUi.INK, PRIMARY = DetectUi.PRIMARY, OK = DetectUi.OK, STOP = DetectUi.STOP, MUTED = DetectUi.MUTED;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -73,6 +72,10 @@ public class DetectorActivity extends AppCompatActivity {
     private TextView stateTitle, stateBody, errorText;
     private EditText codeInput;
     private Button pairButton, toggleButton, forgetButton, permissionButton, batteryButton, noticeButton;
+    private Button lockQuestionButton, keepOnButton, followupButton;   // followupButton: 낙상 뒤 확인 (5-2단계)   // 감지 전용 공기계: 잠금 화면 질문 허용, 화면 켜 두기 (2-2단계)
+    private TextView lockQuestionNote;
+    private TextView voiceNote;      // 음성으로 답하기 (6단계)
+    private Button micButton;
     private TextView phoneNotice, setupText;
     private ImageView setupPreview;
     private byte[] shownPreview;
@@ -112,6 +115,14 @@ public class DetectorActivity extends AppCompatActivity {
         if (autoCode != null && savedInstanceState == null) pair(autoCode);
     }
 
+    /** Right after this phone was connected (this screen, or DetectorPlugin.pairSelf after the setup test). */
+    static void afterPaired(android.content.Context c, String mode) {
+        c.getSharedPreferences("fd_detect_ui", MODE_PRIVATE).edit().putString("mode", mode).apply();
+        // 감지 기기가 된 휴대폰은 사람의 위치를 공유하지 않음 (그 위치는 집의 위치): 공유 중이면 끄고 서버 위치도 지움
+        com.humanfall.app.location.LocationShareService.end(c, true,
+                "이 휴대폰을 낙상 감지 기기로 연결해서 가족 위치 공유를 멈췄어요.");
+    }
+
     /** How this phone was connected last (self | dedicated). Dedicated when unknown. */
     static String savedMode(android.content.Context c) {
         return c.getSharedPreferences("fd_detect_ui", MODE_PRIVATE).getString("mode", MODE_DEDICATED);
@@ -125,6 +136,7 @@ public class DetectorActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         DetectorRuntime.STATE.setupCheckWanted = true;
+        applyKeepOn();
         if (link.isPaired()) startService();   // 앱으로 돌아오면 바로 상태 신호
         handler.post(tick);
     }
@@ -147,33 +159,15 @@ public class DetectorActivity extends AppCompatActivity {
 
     // ---- 화면 ----
     private int dp(int v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+        return DetectUi.dp(this, v);
     }
 
     private TextView text(int sizeSp, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLineSpacing(0, 1.2f);
-        return t;
+        return DetectUi.text(this, sizeSp, color, bold);
     }
 
     private Button button(String label, boolean primary) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(primary ? PRIMARY : Color.WHITE);
-        if (!primary) bg.setStroke(dp(1), 0xFFD9D3C7);
-        b.setBackground(bg);
-        b.setTextColor(primary ? Color.WHITE : INK);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        lp.topMargin = dp(10);
-        b.setLayoutParams(lp);
-        return b;
+        return DetectUi.button(this, label, primary);
     }
 
     private View buildView() {
@@ -190,6 +184,10 @@ public class DetectorActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
+        // 돌아가기: 감지는 서비스가 계속함 (이 화면은 상태를 보여 주고 켜고 끄는 곳)
+        TextView back = DetectUi.backLink(this, "돌아가기");
+        back.setOnClickListener(v -> finish());
+        root.addView(back);
         TextView title = text(24, INK, true);
         title.setText(self() ? "이 휴대폰으로 감지하기" : "감지용 휴대전화 연결하기");
         root.addView(title);
@@ -272,6 +270,42 @@ public class DetectorActivity extends AppCompatActivity {
         noticeButton = button("알림 허용하기", true);
         noticeButton.setOnClickListener(v -> askNotifications());
         pairedBox.addView(noticeButton);
+        followupButton = button("", true);
+        followupButton.setOnClickListener(v -> {
+            org.json.JSONObject due = link.followupDue;
+            if (due != null) startActivity(new Intent(this, FollowupActivity.class).putExtra(FollowupActivity.EXTRA_INCIDENT, due.optString("incidentId")));
+        });
+        pairedBox.addView(followupButton);
+        lockQuestionNote = text(15, STOP, false);
+        lockQuestionNote.setPadding(0, dp(10), 0, 0);
+        lockQuestionNote.setText("이 휴대폰은 잠금 화면 위에 부상 질문을 띄울 수 없어요. 대신 알림의 버튼으로만 답할 수 있어요. "
+                + "아래에서 허용하거나, '화면 켜 두기'를 켜 주세요. 30초 동안 답이 없으면 본인 휴대폰에서도 같은 질문을 해요.");
+        pairedBox.addView(lockQuestionNote);
+        voiceNote = text(15, STOP, false);
+        voiceNote.setPadding(0, dp(10), 0, 0);
+        pairedBox.addView(voiceNote);
+        micButton = button("음성으로 답하기 허용 (마이크)", true);
+        micButton.setOnClickListener(v -> {
+            SharedPreferences ui = getSharedPreferences("fd_detect_ui", MODE_PRIVATE);
+            if (!ui.getBoolean("asked_mic", false)) {
+                ui.edit().putBoolean("asked_mic", true).apply();
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            } else {
+                openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+            }
+        });
+        pairedBox.addView(micButton);
+        lockQuestionButton = button("잠금 화면에 질문 띄우기 허용하기", true);
+        lockQuestionButton.setOnClickListener(v -> askFullScreen());
+        pairedBox.addView(lockQuestionButton);
+        keepOnButton = button("", false);
+        keepOnButton.setOnClickListener(v -> {
+            SharedPreferences ui = getSharedPreferences("fd_detect_ui", MODE_PRIVATE);
+            ui.edit().putBoolean("keep_on", !ui.getBoolean("keep_on", false)).apply();
+            applyKeepOn();
+            render();
+        });
+        pairedBox.addView(keepOnButton);
         toggleButton = button("", true);
         toggleButton.setOnClickListener(v -> toggle());
         pairedBox.addView(toggleButton);
@@ -388,6 +422,23 @@ public class DetectorActivity extends AppCompatActivity {
         phoneNotice.setVisibility(advice.isEmpty() ? View.GONE : View.VISIBLE);
         batteryButton.setVisibility(PhoneChecks.showBattery(detecting, exempt) ? View.VISIBLE : View.GONE);
         noticeButton.setVisibility(PhoneChecks.showNotifications(detecting, notices) ? View.VISIBLE : View.GONE);
+        // 감지 전용 공기계만: 낙상 직후 질문을 이 폰에서 띄우므로 (본인 폰 '이 휴대폰'은 웹앱이 물음)
+        boolean dedicated = !self();
+        boolean overLock = FallQuestionActivity.canShowOverLock(this);
+        org.json.JSONObject due = link.followupDue;
+        followupButton.setVisibility(dedicated && due != null ? View.VISIBLE : View.GONE);
+        if (due != null) followupButton.setText("낙상 뒤 확인에 답하기 (" + (due.optInt("phase") == 99 ? "한 번 더 확인" : due.optInt("phase") + "시간 확인") + ")");
+        lockQuestionNote.setVisibility(dedicated && detecting && !overLock ? View.VISIBLE : View.GONE);
+        // 음성: 마이크를 허용하면 질문 화면에서 '네/아니요/모르겠어요/도와줘'를 기기 안에서 알아들음 (소리는 폰 밖으로 안 나감)
+        boolean mic = VoiceHelper.micAllowed(this);
+        boolean onDevice = VoiceHelper.onDevice(this);
+        micButton.setVisibility(dedicated && detecting && !mic ? View.VISIBLE : View.GONE);
+        voiceNote.setVisibility(dedicated && detecting && (!mic || !onDevice) ? View.VISIBLE : View.GONE);
+        voiceNote.setText(!mic ? "마이크를 허용하면 부상 질문에 '네', '아니요', '도와줘'라고 말로 답할 수 있어요. 소리는 이 폰 안에서만 쓰고 저장하지 않아요."
+                : "이 휴대폰은 기기 안 한국어 음성 인식을 지원하지 않아 질문을 읽어 주기만 해요. 버튼으로 답해 주세요.");
+        lockQuestionButton.setVisibility(dedicated && detecting && !overLock ? View.VISIBLE : View.GONE);
+        keepOnButton.setVisibility(dedicated ? View.VISIBLE : View.GONE);
+        keepOnButton.setText(keepOn() ? "화면 켜 두기 끄기" : "화면 켜 두기 (어둡게, 이 화면을 연 채로)");
         toggleButton.setText(on ? "감지 끄기" : canTurnOnHere(link.isHeld(), signedIn) ? "감지 켜기" : "앱에 로그인하기");
     }
 
@@ -412,7 +463,7 @@ public class DetectorActivity extends AppCompatActivity {
                 busy = false;
                 if (err != null) errorText.setText(err);
                 else {
-                    getSharedPreferences("fd_detect_ui", MODE_PRIVATE).edit().putString("mode", mode).apply();
+                    afterPaired(this, mode);
                     codeInput.setText("");
                     if (hasCamera()) startService();
                     else askCamera();
@@ -494,6 +545,30 @@ public class DetectorActivity extends AppCompatActivity {
         }
     }
 
+    private boolean keepOn() {
+        return !self() && getSharedPreferences("fd_detect_ui", MODE_PRIVATE).getBoolean("keep_on", false);
+    }
+
+    /** 화면 켜 두기: 이 화면이 열려 있는 동안 화면을 끄지 않고 아주 어둡게. 앱이 보이고 있으면 질문 화면을 바로 띄울 수 있음 */
+    private void applyKeepOn() {
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (keepOn()) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            lp.screenBrightness = 0.05f;
+        } else {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        }
+        getWindow().setAttributes(lp);
+    }
+
+    /** 안드로이드 14+: 전체 화면 알림 허용 설정 화면 */
+    private void askFullScreen() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            openSettings(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", getPackageName(), null)));
+        }
+    }
+
     private void askNotifications() {
         SharedPreferences ui = getSharedPreferences("fd_detect_ui", MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= 33 && !ui.getBoolean("asked_notice", false)) {
@@ -529,9 +604,15 @@ public class DetectorActivity extends AppCompatActivity {
         ActivityCompat.requestPermissions(this, perms, REQ_CAMERA);
     }
 
+    private static final int REQ_MIC = 43;
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_MIC) {
+            render();
+            return;
+        }
         if (requestCode != REQ_CAMERA) return;
         if (hasCamera()) {
             errorText.setText("");

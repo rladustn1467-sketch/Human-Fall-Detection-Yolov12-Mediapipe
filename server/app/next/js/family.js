@@ -45,6 +45,7 @@
     const viewers = people.filter(p => !p.isTarget);
     return `<header class="tab-head"><div><h1 class="page-title">가족</h1><p class="page-sub">${esc(g ? g.name : '')} · ${people.length}명</p></div></header>
       <div class="page page--tight">
+        ${FD.Location ? FD.Location.familyCard() : ''}
         <section aria-label="구성원"><div class="section__head" style="margin-bottom:0"><h2 class="section__title">구성원</h2></div>
           ${sections}
           ${noHome.length ? `<p class="group-label">${ic('house-circle-exclamation')} 집 정보 없음</p><div class="card">${noHome.map(p => memberRow(p, me)).join('')}</div>` : ''}
@@ -76,11 +77,14 @@
         ${m.isTarget ? `<div class="card card--pad"><div class="kv">
           <div class="kv__row"><span class="kv__k">생년월일</span><span class="kv__v${m.birth ? '' : ' muted'}">${UI.birthLabel(m.birth)}</span></div>
           <div class="kv__row"><span class="kv__k">지병</span><span class="kv__v${m.conditions == null ? ' muted' : ''}">${esc(UI.listLabel(m.conditions))}</span></div>
-          <div class="kv__row"><span class="kv__k">복용약</span><span class="kv__v${m.medications == null ? ' muted' : ''}">${esc(UI.listLabel(m.medications))}</span></div>
+          <div class="kv__row"><span class="kv__k">복용약</span>${m.medicationsHidden
+            ? '<span class="kv__v muted">본인만 볼 수 있어요</span>'
+            : `<span class="kv__v${m.medications == null ? ' muted' : ''}">${esc(UI.listLabel(m.medications))}</span>`}</div>
           ${homes.length ? `<div class="kv__row"><span class="kv__k">거주</span><span class="kv__v">${homes.map(h => esc(UI.addr(h))).join('<br>')}</span></div>` : ''}
         </div></div>` : ''}
         <div class="stack" style="margin-top:16px">
           ${self ? '' : `<a class="btn btn--primary btn--lg btn--block" href="tel:${esc(m.phone.replace(/\D/g, ''))}">${ic('phone')} 전화 걸기</a>`}
+          ${!self && FD.Location && FD.Location.enabled() && FD.Location.visibleTo(m.id) ? `<button class="btn btn--soft btn--block" data-action="loc.member" data-id="${m.id}">${ic('location-dot')} 위치 보기</button>` : ''}
           ${self ? `<button class="btn btn--soft btn--block" data-action="member.edit">${ic('pen')} 내 정보 수정</button>` : ''}
         </div>
         ${self ? '' : `<p class="field__hint" style="text-align:center;margin-top:12px">개인정보는 본인만 수정할 수 있어요.</p>`}

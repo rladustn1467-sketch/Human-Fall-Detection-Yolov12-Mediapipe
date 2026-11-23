@@ -379,6 +379,8 @@ def _drop_own_devices(conn, user_id):
 def _leave(conn, user_id, group_id):
     """Inside a transaction: take the person out of the group (shared profile and home links go with it)."""
     _drop_own_devices(conn, user_id)
+    # 위치 공유와 저장된 최신 위치도 그룹과 함께 끝남 (location.py)
+    conn.execute("DELETE FROM location_shares WHERE user_id = ?", (user_id,))
     homes = [r["home_id"] for r in conn.execute("SELECT home_id FROM home_members WHERE user_id = ?", (user_id,))]
     conn.execute("DELETE FROM home_members WHERE user_id = ?", (user_id,))
     _pass_admin_on(conn, homes)
@@ -388,6 +390,15 @@ def _leave(conn, user_id, group_id):
                     AND incident_id IN (SELECT id FROM incidents WHERE group_id = ?)""", (user_id, group_id))
     conn.execute("""UPDATE users SET group_id = NULL, onboarded = 0, is_target = 0,
                     birth = NULL, conditions = NULL, medications = NULL WHERE id = ?""", (user_id,))
+    # 약 목록·동의·사고 기록의 약 한 줄도 건강 정보와 함께 지움 (medications.py)
+    import medications
+    medications.forget_in_transaction(conn, user_id)
+    import care   # 진료 기록 (care.py)
+    care.forget_in_transaction(conn, user_id)
+    import manual_falls   # 직접 추가한 낙상 (7단계)
+    manual_falls.forget_in_transaction(conn, user_id)
+    import prevention   # 예방 탭 점검·운동 기록 (8단계)
+    prevention.forget_in_transaction(conn, user_id)
     _delete_group_if_empty(conn, group_id)
 
 
@@ -477,15 +488,22 @@ def _prefs(text):
     return prefs
 
 
-def _person(row, home_ids=()):
+def _person(conn, row, viewer_id, home_ids=()):
     # phoneCamera(내 폰 카메라 감지)는 카메라 단계에서 저장. 지금은 항상 꺼짐
-    return {
+    # 약은 본인에게만 보냄 (medications.py). 다른 사람에게는 목록 없이 medicationsHidden 만
+    import medications
+    own = row["id"] == viewer_id
+    out = {
         "id": row["id"], "name": row["name"], "phone": format_phone(row["phone"]), "email": "",
         "groupId": row["group_id"], "onboarded": bool(row["onboarded"]),
         "isTarget": bool(row["is_target"]), "birth": row["birth"],
-        "conditions": _json_list(row["conditions"]), "medications": _json_list(row["medications"]),
+        "conditions": _json_list(row["conditions"]),
+        "medications": medications.for_owner(conn, row) if own else None, "medicationsHidden": not own,
         "homeIds": list(home_ids), "phoneCamera": False, "prefs": _prefs(row["prefs"]),
     }
+    if own:
+        out["medConsent"] = medications.owner_consents(conn, row["id"])
+    return out
 
 
 def _home(row, codes=None, access=None, admins=None):
@@ -503,16 +521,22 @@ def _dev_devices():
     return devices.dev_devices()
 
 
+def _location_sharing():
+    import location
+    return location.enabled()
+
+
 def empty_state(now=None):
     now_ms = int((time.time() if now is None else now) * 1000)
     return {
         "version": 2, "live": True, "anchoredAt": now_ms,
         "clock": {"realBase": now_ms, "virtBase": now_ms, "speed": 1},
         "groups": [], "people": [], "homes": [], "devices": [],
-        "incidents": [], "history": [], "notifs": [],
+        "incidents": [], "history": [], "notifs": [], "manualFalls": [],
+        "prevention": {"entries": [], "exercise": [], "cheers": []},
         "serverNow": now_ms,   # 화면이 서버 시각 기준으로 남은 시간을 계산하도록 (store.js)
         # 개발·시험 서버에서만 켜지는 화면 항목 (devices.py: FD_DEV_DEVICES=1 → PC 감지 프로그램·홈캠/CCTV 시연 흐름)
-        "features": {"devDevices": _dev_devices()},
+        "features": {"devDevices": _dev_devices(), "locationSharing": _location_sharing()},
     }
 
 
@@ -531,7 +555,7 @@ def state_for(conn, user_id, now=None):
     state = empty_state(now)
     me = _user(conn, user_id)
     if not me["group_id"]:
-        state["people"] = [_person(me)]
+        state["people"] = [_person(conn, me, user_id)]
         return state
     group = conn.execute("SELECT * FROM groups WHERE id = ?", (me["group_id"],)).fetchone()
     invite = conn.execute("SELECT * FROM invites WHERE group_id = ?", (me["group_id"],)).fetchone()
@@ -550,7 +574,7 @@ def state_for(conn, user_id, now=None):
         links.setdefault(row["user_id"], []).append(row["home_id"])
         if row["role"] == "admin":
             admins.setdefault(row["home_id"], []).append(row["user_id"])
-    state["people"] = [_person(m, links.get(m["id"], ())) for m in members]
+    state["people"] = [_person(conn, m, user_id, links.get(m["id"], ())) for m in members]
     codes = {}
     if homes:
         marks = ",".join("?" * len(homes))
@@ -569,4 +593,8 @@ def state_for(conn, user_id, now=None):
     # 앱에서 연결한 감지 기기와 실제 상태 (devices.py, 상태는 마지막 신호 시각으로 계산)
     import devices
     state["devices"] = devices.state_part(conn, me["group_id"])
+    import manual_falls   # 직접 추가한 낙상·넘어질 뻔함 (그룹 모두 봄, 7단계)
+    state["manualFalls"] = manual_falls.for_group(conn, me["group_id"])
+    import prevention   # 예방 탭: 점검·측정은 본인 것만, 운동 기록·응원은 그룹 (8단계)
+    state["prevention"] = prevention.state_part(conn, user_id, me["group_id"])
     return state

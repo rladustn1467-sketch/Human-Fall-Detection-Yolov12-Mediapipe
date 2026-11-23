@@ -71,22 +71,9 @@ final class FallPipeline {
     }
 
     private void checkSetup(Stats s, Bitmap frame, PoseDetector.Frame pose, PoseBridge.People people, double brightness) {
-        int main = -1, largest = -1;
-        for (int i = 0; i < people.boxes.size(); i++) {
-            int[] b = people.boxes.get(i);
-            int area = (b[2] - b[0]) * (b[3] - b[1]);
-            if (area > largest) {
-                largest = area;
-                main = i;
-            }
-        }
-        boolean whole = main >= 0 && SetupCheck.wholeBody(pose.poses.get(people.sources.get(main)));
-        s.setup = SetupCheck.of(s.persons, brightness, whole);
-        List<float[]> masks = new ArrayList<>();
-        for (int src : people.sources) masks.add(src < pose.masks.size() ? pose.masks.get(src) : null);
-        if (main < 0 || masks.contains(null)) return;
-        s.preview = photoOrNull(() -> Silhouette.render(frame, people.boxes, masks, pose.maskWidth, pose.maskHeight),
-                e -> Log.e(TAG, "미리보기 처리 오류", e));
+        SetupProbe.Outcome o = SetupProbe.inspect(frame, pose, people, brightness);   // 연결 전 테스트 화면과 같은 확인
+        s.setup = o.result;
+        s.preview = o.preview;
     }
 
     Stats process(Bitmap camera, long nowMs) {

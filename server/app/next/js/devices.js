@@ -2,8 +2,11 @@
  * devices.js — 감지 기기 연결 (실제 모드). 처음 설정 4단계, 홈·집 상세의 '기기 추가', 설정·홈의
  * '이 휴대폰으로 감지하기'가 모두 이 흐름을 씀 (서버 devices.py: 연결 코드 → 기기가 코드를 보내 연결)
  *
- *   이 휴대폰       Android 앱 안에서만 (UI.nativeDetector). 로그인한 계정으로 연결 코드를 받아 이 휴대폰의 감지 화면에
- *                   바로 넘김 (코드는 화면에 보이지 않음, 서버가 그 집에 연결된 가족인지 다시 확인)
+ *   이 휴대폰       Android 앱 안에서만 (UI.nativeDetector). 위치를 고른 뒤 휴대폰의 짧은 테스트 화면(배터리 제한 안내 →
+ *                   사람이 잘 보이는지)을 거쳐, 통과하거나 '확인 건너뛰고 연결하기'를 고르면 그때 연결 코드를 받아
+ *                   화면 없이 바로 연결 (코드는 보이지 않음, 서버가 그 집에 연결된 가족인지 다시 확인). '나중에 연결할게요'는
+ *                   연결하지 않음. 처음 설정 4단계에서는 어느 쪽이든 설정을 마치고 홈으로 (홈의 '이 휴대폰' 카드에서 다시 연결).
+ *                   테스트 화면이 없는 예전 앱은 예전처럼 감지 화면에서 바로 연결
  *   안 쓰는 휴대폰  연결 코드를 보여 주고, 그 휴대폰의 첫 화면(로그인 화면) 아래 '감지용 휴대전화 연결하기'에서 입력
  *   개발용 (서버 FD_DEV_DEVICES=1 일 때만, state.features.devDevices):
  *     PC 감지 프로그램  개발·시험 도구. 연결 코드를 PC 프로그램의 '연결 코드 입력'에 입력
@@ -15,6 +18,7 @@
   const UI = FD.UI;
   const { esc, ic, on, field, setError, val, openSheet, closeSheet } = UI;
   const { Sel, Act } = FD.Store;
+  const R = FD.Router;
   const LOCS = ['안방', '거실', '현관', '주방', '작은방'];
   const DEMO = ['homecam', 'cctv'];   // 시연용 (서버에 연결하지 않음)
 
@@ -23,7 +27,7 @@
   /* 고를 수 있는 연결 방식 (지금 이 화면에서 실제로 쓸 수 있는 것만) */
   function kinds() {
     const out = [];
-    if (UI.nativeDetector()) out.push({ key: 'self', icon: 'mobile-screen', t: '이 휴대폰으로 감지하기', s: '지금 쓰는 이 휴대폰을 연결 코드 없이 바로 연결해요' });
+    if (UI.nativeDetector()) out.push({ key: 'self', icon: 'mobile-screen', t: '이 휴대폰으로 감지하기', s: '지금 쓰는 이 휴대폰을 연결 코드 없이 짧은 확인 뒤 바로 연결해요' });
     out.push({ key: 'phone', icon: 'mobile-retro', t: '안 쓰는 휴대폰', s: '안 쓰는 휴대폰을 집 안에 세워 두고 감지 전용으로 써요' });
     if (devFeatures()) {
       out.push({ key: 'homecam', icon: 'video', t: '홈캠', s: '집에 설치된 홈캠을 연결해요' });
@@ -35,27 +39,28 @@
   const kindOf = key => kinds().find(k => k.key === key);
   const kindName = key => ({ self: '이 휴대폰', phone: '안 쓰는 휴대폰', homecam: '홈캠', cctv: 'CCTV', pc: 'PC 감지 프로그램' })[key] || '기기';
 
-  /* 연결 방식 목록 (처음 설정 4단계는 화면에 바로, 기기 추가는 시트에) */
-  function choicesHtml(homeId) {
-    return kinds().map(k => `<button class="choice" data-action="dc.pick" data-kind="${k.key}" data-home="${esc(homeId)}">
+  /* 연결 방식 목록 (처음 설정 4단계는 화면에 바로, 기기 추가는 시트에). flow: 처음 설정 흐름(ob·enable)이면 그 이름 */
+  function choicesHtml(homeId, flow) {
+    return kinds().map(k => `<button class="choice" data-action="dc.pick" data-kind="${k.key}" data-home="${esc(homeId)}"${flow ? ` data-flow="${esc(flow)}"` : ''}>
       <span class="choice__ic">${ic(k.icon)}</span><span><span class="choice__t">${esc(k.t)}</span><span class="choice__s" style="display:block">${esc(k.s)}</span></span></button>`).join('');
   }
   function openChooser(homeId) {
     if (homeId && !Sel.isHomeAdmin(homeId)) { UI.toast('이 집의 관리자만 기기를 추가할 수 있어요. 관리자에게 부탁해 주세요.'); return; }   // 기기 추가는 그 집의 관리자만
     openSheet({ title: '감지 기기 추가', html: `<div class="stack">${choicesHtml(homeId)}</div>` });
   }
-  on('dc.pick', el => start(el.dataset.kind, el.dataset.home));
+  on('dc.pick', el => start(el.dataset.kind, el.dataset.home, el.dataset.flow));
 
-  function start(key, homeId) {
+  function start(key, homeId, flow) {
     if (!kindOf(key)) return;
-    if (key === 'self') { Self.start(homeId); return; }
+    if (key === 'self') { Self.start(homeId, flow); return; }
     if (homeId && !Sel.isHomeAdmin(homeId)) { UI.toast('이 집의 관리자만 기기를 추가할 수 있어요. 관리자에게 부탁해 주세요.'); return; }
     locationSheet(key, [homeId]);
   }
 
   /* 위치 고르기 (+ '이 휴대폰'은 연결된 집이 여럿이면 집도) */
-  function locationSheet(key, homeIds) {
+  function locationSheet(key, homeIds, flow) {
     const me = Sel.me();
+    const test = key === 'self' && Self.canTest();   // 연결 전 테스트 화면이 있는 앱
     const homes = homeIds.map(id => Sel.home(id)).filter(Boolean);
     if (!homes.length) return;
     let hid = homes[0].id;
@@ -66,8 +71,10 @@
       <div class="segmented" style="margin-bottom:16px">${homes.map(h => `<button type="button" class="${h.id === hid ? 'is-on' : ''}" data-action="dc.home" data-id="${h.id}">${esc(Sel.homeName(h, me))}</button>`).join('')}</div>` : ''}
       ${field({ id: 'dc-loc', label: self ? '휴대폰을 둘 위치' : '위치 이름', placeholder: '예) 안방, 거실', maxlength: 20, value: (document.getElementById('dc-loc') && document.getElementById('dc-loc').value) || '', onenter: 'dc.submit' })}
       <div class="chips" style="margin:-6px 0 18px">${LOCS.map(l => `<button type="button" class="chip" data-action="dc.loc" data-loc="${l}">${l}</button>`).join('')}</div>
-      ${self ? `<div class="notice">${ic('circle-info')}<span>감지하는 동안에는 휴대폰을 낙상을 볼 수 있는 곳에 세워 두고 충전기를 꽂아 두세요. 다음 화면에서 카메라 권한을 허용하면 감지를 시작해요.</span></div>` : ''}
-      <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="dc.submit">${self ? '연결하고 감지 시작' : '연결 코드 받기'}</button>`;
+      ${self ? `<div class="notice">${ic('circle-info')}<span>${test
+        ? '다음 화면에서 배터리 제한을 풀고, 카메라 앞에 사람이 잘 보이는지 한 번 확인한 뒤 연결해요. 감지하는 동안에는 휴대폰을 세워 두고 충전기를 꽂아 두세요.'
+        : '감지하는 동안에는 휴대폰을 낙상을 볼 수 있는 곳에 세워 두고 충전기를 꽂아 두세요. 다음 화면에서 카메라 권한을 허용하면 감지를 시작해요.'}</span></div>` : ''}
+      <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="dc.submit">${test ? '다음' : self ? '연결하고 감지 시작' : '연결 코드 받기'}</button>`;
     const api = openSheet({ title: self ? '이 휴대폰으로 감지하기' : `${kindName(key)} 추가`, html: html() });
     on('dc.home', el => { hid = el.dataset.id; api.replace(html()); });
     on('dc.loc', el => { document.getElementById('dc-loc').value = el.dataset.loc; setError('dc-loc', ''); });
@@ -75,6 +82,7 @@
       const location = val('dc-loc');
       if (!location) { setError('dc-loc', '위치 이름을 입력해 주세요.'); return; }
       if (DEMO.includes(key)) { api.replace(demoHtml(key, location)); return; }   // 시연용: 서버에 연결하지 않음
+      if (test) { closeSheet(); await Self.testAndConnect(hid, location, flow); return; }
       let p;
       try {
         p = await UI.busy(el, () => Act.startDevicePairing(hid, { type: self ? 'phone' : key, location, own: self }));
@@ -118,6 +126,11 @@
   }
 
   /* ---- 이 휴대폰 (Android 앱의 Detector 플러그인) ---- */
+  const N = (method, opts) => window.Capacitor.nativePromise('Detector', method, opts || {});
+  const nativeMethods = () => {
+    const h = ((window.Capacitor && window.Capacitor.PluginHeaders) || []).find(p => p.name === 'Detector');
+    return h && h.methods ? h.methods.map(m => m.name) : [];
+  };
   const Self = {
     last: null,   // 마지막으로 휴대폰이 알려 준 연결 상태 (홈 카드 표시용)
     async status() {
@@ -146,8 +159,50 @@
     },
     /* 감지 전용 기기 화면 (로그인 전 첫 화면에서): 연결 코드 입력 */
     openDedicated() { return Self.open({ mode: 'dedicated' }); },
+    /* 연결 전 테스트 화면이 있는 앱인지 (서버의 웹 화면은 예전 앱에서도 열리므로 확인) */
+    canTest() {
+      const m = nativeMethods();
+      return UI.nativeDetector() && m.includes('setup') && m.includes('pairSelf');
+    },
+    /* 테스트 화면 → 결과에 따라 연결·나중에·그대로 머묾 */
+    async testAndConnect(homeId, location, flow) {
+      let r;
+      try { r = await N('setup', { for: flow === 'ob' ? 'signup' : 'home' }); } catch (e) { UI.toast('확인 화면을 열지 못했어요. 다시 시도해 주세요.'); return; }
+      if (r && r.result === 'later') { Self.finish(flow, 'later'); return; }
+      if (!r || r.result !== 'ready') return;   // 첫 단계에서 뒤로: 고르던 화면에 그대로 머묾
+      await Self.connectNow(homeId, location, flow);
+    },
+    /* 테스트가 끝난 뒤에 연결 코드를 받아 바로 연결 (코드가 10분 안에 쓰이도록) */
+    async connectNow(homeId, location, flow) {
+      const api = openSheet({ title: '이 휴대폰 연결', html: `<div class="empty"><span class="spinner spinner--dark" style="width:30px;height:30px"></span>
+        <p style="margin-top:14px;font-weight:700;color:var(--ink)">이 휴대폰을 연결하는 중…</p></div>` });
+      let err = null;
+      try {
+        const p = await Act.startDevicePairing(homeId, { type: 'phone', location, own: true });
+        const res = await N('pairSelf', { code: p.code });
+        if (!res || !res.ok) err = (res && res.error) || '연결하지 못했어요.';
+      } catch (e) {
+        err = FD.ApiError && e instanceof FD.ApiError ? e.message : '연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+      }
+      if (!err) { closeSheet(); await Self.status(); Self.finish(flow, 'connected'); return; }
+      api.replace(`<div class="notice" style="color:var(--stop)">${ic('circle-exclamation')}<span>${esc(err)}</span></div>
+        <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="self.retry">다시 시도</button>
+        <button class="btn btn--ghost btn--block" style="margin-top:10px" data-action="self.later">나중에 연결할게요</button>`);
+      on('self.retry', () => Self.connectNow(homeId, location, flow));
+      on('self.later', () => { closeSheet(); Self.finish(flow, 'later'); });
+    },
+    /* 끝난 뒤: 처음 설정이면 설정을 마치고 홈으로, 홈·설정에서 열었으면 알림만 */
+    finish(flow, outcome) {
+      if ((flow === 'ob' || flow === 'enable') && FD.Onboarding && FD.Onboarding.finishWithPhone) {
+        FD.Onboarding.finishWithPhone(flow, outcome);
+        return;
+      }
+      if (outcome === 'connected') UI.toast('이 휴대폰으로 감지를 시작했어요', 'ok');
+      else UI.toast("홈 화면의 '이 휴대폰으로 감지하기'에서 언제든 연결할 수 있어요");
+      if (R && R.path() === '/') R.refresh();
+    },
     /* 이미 연결돼 있으면 감지 상태 화면만, 아니면 위치(와 집)를 고른 뒤 연결 */
-    async start(homeId) {
+    async start(homeId, flow) {
       const r = await Self.status();
       if (r && r.s && r.s.paired) { await Self.open({ signedIn: !!Sel.me() }); return; }   // 로그인한 앱에서 엶 (로그아웃으로 멈춘 감지를 다시 켤 수 있음)
       const me = Sel.me();
@@ -157,7 +212,7 @@
           : "이 휴대폰으로 감지하려면 먼저 홈 화면에서 '낙상 감지 켜기'를 눌러 집을 등록해 주세요.");
         return;
       }
-      locationSheet('self', linked);   // 자기 휴대폰은 그 집에 연결된 구성원도 연결 (공기계 추가는 관리자만)
+      locationSheet('self', linked, flow);   // 자기 휴대폰은 그 집에 연결된 구성원도 연결 (공기계 추가는 관리자만)
     }
   };
 

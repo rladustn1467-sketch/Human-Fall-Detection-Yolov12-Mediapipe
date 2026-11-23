@@ -481,6 +481,272 @@ MIGRATIONS = [
         "DROP TABLE push_deliveries_v15",
         "CREATE INDEX push_deliveries_due ON push_deliveries (status, next_attempt_at)",
     ]),
+    (17, "가족 안심 위치 공유: 공유 중인 사람과 최신 위치 하나 (location.py, 선택 기능)", [
+        # 공유 중일 때만 행이 있음. 로그인 세션·사람·그룹이 없어지면 함께 지워짐 (로그아웃 = 공유 끝)
+        """CREATE TABLE location_shares (
+               user_id      TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+               group_id     TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+               session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+               started_at   REAL NOT NULL,
+               agreed_at    REAL NOT NULL
+           )""",
+        "CREATE INDEX location_shares_group ON location_shares(group_id)",
+        "CREATE INDEX location_shares_session ON location_shares(session_hash)",
+        # 사람마다 최신 위치 하나만 (덮어씀). 이동 경로·과거 위치는 저장하지 않음
+        """CREATE TABLE live_locations (
+               user_id     TEXT PRIMARY KEY REFERENCES location_shares(user_id) ON DELETE CASCADE,
+               lat         REAL NOT NULL,
+               lng         REAL NOT NULL,
+               accuracy    REAL,
+               captured_at REAL NOT NULL,
+               received_at REAL NOT NULL
+           )""",
+    ]),
+    (18, "약 정보: 사람별 약, 건강 정보 동의 기록, 사고 때 약 한 줄 스냅숏 (medications.py)", [
+        # 약 목록을 한 번이라도 저장한 시각 (NULL = 미입력, 행이 없으면 '없음')
+        "ALTER TABLE users ADD COLUMN meds_entered_at REAL",
+        # 본인만 봄. ingredients: 고정 성분표의 키 목록(JSON). 맞는 성분이 없으면 [] (입력한 글만)
+        """CREATE TABLE user_medications (
+               id           INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               pos          INTEGER NOT NULL,
+               text         TEXT NOT NULL,
+               ingredients  TEXT NOT NULL DEFAULT '[]',
+               aspirin_dose TEXT CHECK (aspirin_dose IS NULL OR aspirin_dose IN ('low', 'pain')),
+               created_at   REAL NOT NULL
+           )""",
+        "CREATE INDEX user_medications_user ON user_medications (user_id, pos)",
+        # 동의 기록 (지우지 않고 쌓음): store = 약 정보 저장, share = 사고 때 가족에게 출혈 관련 약 여부
+        """CREATE TABLE health_consents (
+               id       INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind     TEXT NOT NULL CHECK (kind IN ('store', 'share')),
+               granted  INTEGER NOT NULL CHECK (granted IN (0, 1)),
+               version  TEXT NOT NULL,
+               at       REAL NOT NULL
+           )""",
+        "CREATE INDEX health_consents_user ON health_consents (user_id, kind, id)",
+        # 사고가 생길 때 감지 대상자마다 출혈 관련 약 여부와 그때의 공유 동의 (나중에 약을 바꿔도 사고 기록은 그대로)
+        """CREATE TABLE incident_med_snapshots (
+               incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               bleeding    INTEGER NOT NULL CHECK (bleeding IN (0, 1)),
+               shared      INTEGER NOT NULL CHECK (shared IN (0, 1)),
+               PRIMARY KEY (incident_id, user_id)
+           )""",
+        # 예전 자유 입력 약을 새 표로 옮김 (입력한 글 그대로, 동의 기록이 없으므로 본인만 봄).
+        # 옛 칸 users.medications 는 지우지 않고 더 이상 읽지 않음 (사용자 결정 2026-11-16)
+        """INSERT INTO user_medications (user_id, pos, text, ingredients, created_at)
+           SELECT u.id, CAST(j.key AS INTEGER), TRIM(j.value), '[]', CAST(strftime('%s', 'now') AS REAL)
+           FROM users u, json_each(u.medications) j
+           WHERE u.medications IS NOT NULL AND json_valid(u.medications) AND json_type(u.medications) = 'array'
+             AND j.type = 'text' AND LENGTH(TRIM(j.value)) > 0""",
+        """UPDATE users SET meds_entered_at = CAST(strftime('%s', 'now') AS REAL)
+           WHERE medications IS NOT NULL AND json_valid(medications) AND json_type(medications) = 'array'""",
+    ]),
+    (19, "약 종류: 이름을 몰라도 종류(혈압약·당뇨약·피를 묽게 하는 약·골다공증약)로 저장 (medications.py)", [
+        "ALTER TABLE user_medications ADD COLUMN category TEXT CHECK (category IS NULL OR category IN ('bp', 'diabetes', 'thinner', 'osteo'))",
+    ]),
+    (20, "낙상 직후 부상 확인: '괜찮아요' 시각, 부상 확인 상태, 답 기록 (injury.py)", [
+        # '괜찮아요'를 누른 시각. 있으면 60초 가족 알림을 건너뛰고, 질문이 끝나거나 10분 뒤 사고를 닫음 (사고를 바로 닫지 않음)
+        "ALTER TABLE incidents ADD COLUMN self_ok_at INTEGER",
+        # 사고당 하나: asking(묻는 중) / done(위험 없이 끝남) / red_flag(위험 답) / incomplete(끝내지 않고 종료)
+        """CREATE TABLE incident_injury_checks (
+               incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE,
+               state       TEXT NOT NULL CHECK (state IN ('asking', 'done', 'red_flag', 'incomplete')),
+               started_at  INTEGER NOT NULL,
+               ended_at    INTEGER
+           )""",
+        # 답마다 한 줄. 같은 항목은 먼저 저장된 답(is_primary=1)이 기준. 다른 사람·기기의 늦은 위험 답은 conflict=1 로 함께 저장
+        """CREATE TABLE incident_answers (
+               id          INTEGER PRIMARY KEY AUTOINCREMENT,
+               answer_uid  TEXT NOT NULL UNIQUE,
+               incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               phase       INTEGER NOT NULL DEFAULT 0,
+               item        TEXT NOT NULL,
+               answer      TEXT NOT NULL,
+               method      TEXT NOT NULL CHECK (method IN ('button', 'voice')),
+               answered_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+               answered_on TEXT NOT NULL CHECK (answered_on IN ('own_phone', 'detector_phone', 'family_phone')),
+               is_primary  INTEGER NOT NULL DEFAULT 1,
+               conflict    INTEGER NOT NULL DEFAULT 0,
+               at          INTEGER NOT NULL,
+               received_at INTEGER NOT NULL
+           )""",
+        "CREATE INDEX incident_answers_incident ON incident_answers (incident_id, phase, item)",
+    ]),
+    (21, "감지 폰 부상 질문: 답한 감지 기기, 질문을 시작한 곳 (injury.py, 2-2단계)", [
+        "ALTER TABLE incident_answers ADD COLUMN device_id TEXT",
+        # own = 본인 폰 버튼 뒤 / device = 감지 폰이 낙상을 보낸 순간 (본인 폰은 30초 뒤부터 함께 물음)
+        "ALTER TABLE incident_injury_checks ADD COLUMN started_by TEXT NOT NULL DEFAULT 'own' CHECK (started_by IN ('own', 'device'))",
+    ]),
+    (22, "사고 뒤 기록: 실제 119 통화 기록, 진료 기록, 진료 기록 가족 공유 동의 (care.py, 3단계)", [
+        # 동의 종류에 care_share(진료 기록을 가족과 공유)를 더함: CHECK 를 바꾸려면 표를 다시 만듦 (기록은 그대로 옮김)
+        """CREATE TABLE health_consents_new (
+               id       INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind     TEXT NOT NULL CHECK (kind IN ('store', 'share', 'care_share')),
+               granted  INTEGER NOT NULL CHECK (granted IN (0, 1)),
+               version  TEXT NOT NULL,
+               at       REAL NOT NULL
+           )""",
+        "INSERT INTO health_consents_new (id, user_id, kind, granted, version, at) SELECT id, user_id, kind, granted, version, at FROM health_consents",
+        "DROP TABLE health_consents",
+        "ALTER TABLE health_consents_new RENAME TO health_consents",
+        "CREATE INDEX health_consents_user ON health_consents (user_id, kind, id)",
+        # 실제 119 통화 (사용자가 입력한 것만). pressed_at 이 있으면 앱의 119 버튼을 누른 줄: 사고가 끝난 뒤 한 번 물음
+        """CREATE TABLE incident_call_119 (
+               id          INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               caller_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+               pressed_at  INTEGER,
+               prompt      TEXT CHECK (prompt IS NULL OR prompt IN ('pending', 'answered', 'skipped')),
+               called      TEXT CHECK (called IS NULL OR called IN ('yes', 'no')),
+               called_at   INTEGER,
+               ambulance   TEXT CHECK (ambulance IS NULL OR ambulance IN ('yes', 'no', 'unknown')),
+               transported TEXT CHECK (transported IS NULL OR transported IN ('yes', 'no', 'unknown')),
+               hospital    TEXT,
+               note        TEXT,
+               entered_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+               entered_at  INTEGER NOT NULL
+           )""",
+        "CREATE INDEX incident_call_119_incident ON incident_call_119 (incident_id, caller_id)",
+        # 진료 기록: 의료진 안내는 입력한 글 그대로. 본인·입력자만 보고, 본인이 care_share 에 동의하면 그룹 가족도 봄
+        """CREATE TABLE incident_care (
+               id             INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id    TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               subject_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               status         TEXT NOT NULL CHECK (status IN ('done', 'planned', 'none')),
+               visit_at       INTEGER,
+               place          TEXT CHECK (place IS NULL OR place IN ('er', 'hospital', 'clinic', 'other')),
+               tests          TEXT NOT NULL DEFAULT '[]',
+               clinician_note TEXT,
+               revisit_on     TEXT,
+               entered_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+               entered_at     INTEGER NOT NULL,
+               updated_at     INTEGER NOT NULL
+           )""",
+        "CREATE INDEX incident_care_incident ON incident_care (incident_id)",
+    ]),
+    (23, "사고 중 자세 보고: 감지 폰이 10초마다 보낸 자세 요약 (posture.py, 4단계)", [
+        # 사진·관절 없이 요약 값만. lying 외의 값은 가족 화면에 그대로 보이지 않음 (사용자 결정 2026-11-16)
+        """CREATE TABLE incident_posture (
+               id          INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               device_id   TEXT,
+               posture     TEXT NOT NULL CHECK (posture IN ('lying', 'not_lying', 'not_seen', 'unknown')),
+               persons     INTEGER,
+               observed_at INTEGER NOT NULL,
+               source      TEXT NOT NULL CHECK (source IN ('fall_event', 'heartbeat'))
+           )""",
+        "CREATE INDEX incident_posture_incident ON incident_posture (incident_id, observed_at)",
+    ]),
+    (24, "낙상 뒤 24·48·72시간 확인: 추적, 확인 예정·결과, 추적 알림 종류 (followups.py, 5-1단계)", [
+        # 사고당 하나 (끝난 사고마다). subject_id: 넘어진 사람 (모르면 첫 확인에서 고름)
+        """CREATE TABLE incident_tracking (
+               incident_id TEXT PRIMARY KEY REFERENCES incidents(id) ON DELETE CASCADE,
+               subject_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+               state       TEXT NOT NULL CHECK (state IN ('active', 'ended')),
+               end_reason  TEXT CHECK (end_reason IS NULL OR end_reason IN
+                                       ('recovered', 'symptoms_left', 'unconfirmed', 'self', 'not_a_fall')),
+               ended_by    TEXT,
+               ended_at    INTEGER,
+               created_at  INTEGER NOT NULL
+           )""",
+        # 확인마다 하나. phase: 24/48/72, 99 = 연장 확인 한 번. 답은 incident_answers (같은 phase)
+        """CREATE TABLE incident_followups (
+               id                INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id       TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+               phase             INTEGER NOT NULL CHECK (phase IN (24, 48, 72, 99)),
+               due_at            INTEGER NOT NULL,
+               close_at          INTEGER NOT NULL,
+               status            TEXT NOT NULL CHECK (status IN ('scheduled', 'due', 'answered', 'missed', 'cancelled')),
+               reminded_at       INTEGER,
+               family_alerted_at INTEGER,
+               answered_at       INTEGER,
+               answered_by       TEXT,
+               answered_on       TEXT CHECK (answered_on IS NULL OR answered_on IN ('own_phone', 'family_phone', 'detector_phone')),
+               result            TEXT CHECK (result IS NULL OR result IN ('ok', 'today', 'now')),
+               reasons           TEXT,
+               created_at        INTEGER NOT NULL,
+               UNIQUE (incident_id, phase)
+           )""",
+        "CREATE INDEX incident_followups_due ON incident_followups (status, due_at)",
+        # 휴대폰 알림 종류에 추적 알림을 더함: CHECK 를 바꾸려면 표를 다시 만듦 (16번과 같은 방법, 기록은 그대로)
+        "ALTER TABLE push_deliveries RENAME TO push_deliveries_v23",
+        """CREATE TABLE push_deliveries (
+               id              INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id     TEXT REFERENCES incidents(id) ON DELETE CASCADE,
+               group_id        TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+               user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind            TEXT NOT NULL DEFAULT 'detected'
+                               CHECK (kind IN ('detected', 'family_alert', 'help', 'redetected', 'checking_reminder',
+                                               'reported', 'auto_reported',
+                                               'device_problem', 'device_back', 'device_low_battery',
+                                               'followup_due', 'followup_reminder', 'followup_missed', 'followup_now',
+                                               'followup_today', 'followup_symptom')),
+               n               INTEGER NOT NULL DEFAULT 0,
+               status          TEXT NOT NULL CHECK (status IN ('pending', 'retry', 'sent', 'simulated', 'no_token',
+                                                               'skipped', 'failed')),
+               provider        TEXT,
+               attempts        INTEGER NOT NULL DEFAULT 0,
+               next_attempt_at INTEGER,
+               sent_count      INTEGER NOT NULL DEFAULT 0,
+               last_error      TEXT,
+               created_at      INTEGER NOT NULL,
+               updated_at      INTEGER NOT NULL,
+               UNIQUE (incident_id, user_id, kind, n)
+           )""",
+        """INSERT INTO push_deliveries (id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                                       next_attempt_at, sent_count, last_error, created_at, updated_at)
+           SELECT id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                  next_attempt_at, sent_count, last_error, created_at, updated_at FROM push_deliveries_v23""",
+        "DROP TABLE push_deliveries_v23",
+        "CREATE INDEX push_deliveries_due ON push_deliveries (status, next_attempt_at)",
+    ]),
+    (25, "진료용 기록: 카메라가 놓친 낙상·넘어질 뻔함을 직접 추가 (manual_falls.py, 7단계)", [
+        # 그룹 모두가 봄 (사용자 결정 2026-11-20). 날짜·장소·종류만, 증상과 진료는 진료 기록에
+        """CREATE TABLE manual_falls (
+               id          INTEGER PRIMARY KEY AUTOINCREMENT,
+               group_id    TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+               subject_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind        TEXT NOT NULL CHECK (kind IN ('fall', 'near_miss')),
+               occurred_on TEXT NOT NULL,
+               place       TEXT,
+               note        TEXT,
+               entered_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+               entered_at  INTEGER NOT NULL
+           )""",
+        "CREATE INDEX manual_falls_group ON manual_falls (group_id, occurred_on)",
+    ]),
+    (26, "예방 탭: 자가 점검·측정(본인만), 운동 기록과 가족 응원(그룹) (prevention.py, 8단계)", [
+        """CREATE TABLE prevent_entries (
+               id      INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind    TEXT NOT NULL CHECK (kind IN ('stay_independent', 'home_check', 'chair_stand', 'balance')),
+               data    TEXT NOT NULL,
+               score   INTEGER NOT NULL,
+               flag    INTEGER NOT NULL DEFAULT 0,
+               at      INTEGER NOT NULL
+           )""",
+        "CREATE INDEX prevent_entries_user ON prevent_entries (user_id, at)",
+        """CREATE TABLE exercise_logs (
+               id      INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               day     TEXT NOT NULL,
+               program TEXT NOT NULL CHECK (program IN ('basic', 'general', 'other')),
+               at      INTEGER NOT NULL,
+               UNIQUE (user_id, day, program)
+           )""",
+        """CREATE TABLE exercise_cheers (
+               id        INTEGER PRIMARY KEY AUTOINCREMENT,
+               to_user   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               week      TEXT NOT NULL,
+               at        INTEGER NOT NULL,
+               UNIQUE (to_user, from_user, week)
+           )""",
+    ]),
 ]
 
 BUSY_TIMEOUT_MS = 10_000  # 다른 스레드가 쓰는 중이면 이 시간까지 기다림

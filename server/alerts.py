@@ -25,7 +25,10 @@ BATCH = 20
 NOTIF_TEXT = {
     "family_alert": "{home} · {loc}: 낙상 후 60초 동안 응답이 없어요",
     "help": "{home} · {loc}: {name}님이 도움을 요청했어요 ({n}번째)",
-    "self_ok": "{home} · {loc}: {name}님이 괜찮다고 응답했어요",
+    "self_ok": "{home} · {loc}: {name}님이 괜찮다고 응답했어요. 부상 확인을 하고 있어요",
+    "injury_red": "{home} · {loc}: {name}님이 부상 확인에서 위험한 답을 했어요. 확인해 주세요",
+    "injury_done": "{home} · {loc}: {name}님이 부상 확인을 마쳐 사고가 종료됐어요",
+    "injury_incomplete": "{home} · {loc}: 부상 확인을 마치지 않아 사고를 종료했어요",
     "checked": "{home} · {loc}: {name}님이 확인하고 있어요",
     "closed": "{home} · {loc}: {name}님이 괜찮은 것을 확인하고 종료했어요",
     "reported": "{home} · {loc}: {name}님이 119에 신고했어요",
@@ -40,12 +43,21 @@ NOTIF_TEXT = {
     "device_problem": "{home} · {loc}: 감지 기기가 멈췄어요. 기기를 확인해 주세요",
     "device_back": "{home} · {loc}: 감지 기기가 다시 연결됐어요",
     "device_low_battery": "{home} · {loc}: 감지 기기의 배터리가 얼마 남지 않았어요. 충전기를 꽂아 주세요",
+    "device_help": "{home} · {loc}: 감지 폰에서 도움을 요청했어요. 확인해 주세요",
+    # 낙상 뒤 확인 (followups.py)
+    "followup_due": "{home}: 낙상 뒤 확인 시간이에요. 몇 가지만 답해 주세요",
+    "followup_reminder": "{home}: 낙상 뒤 확인에 아직 답하지 않았어요. 답해 주세요",
+    "followup_missed": "{home}: 낙상 뒤 확인에 2시간째 답이 없어요. 연락해 보세요",
+    "followup_now": "{home}: 낙상 뒤 확인에서 위험 신호가 있었어요. 지금 바로 진료가 필요해요",
+    "followup_today": "{home}: 낙상 뒤 확인에서 오늘 진료를 권하는 답이 있었어요",
+    "followup_symptom": "{home}: {name}님이 낙상 뒤 '증상이 생겼어요'를 눌렀어요. 바로 확인해 주세요",
     "home_changed": "{home}: {name}님이 {loc}",
 }
 # 문자 문장 (이름·건강 정보·주소는 넣지 않음)
 SMS_TEXT = {
     "family_alert": "[지킴이] {home} {loc}에서 낙상이 감지됐는데 응답이 없어요. 앱에서 확인해 주세요.",
     "help": "[지킴이] {home} {loc}에서 낙상 후 도움을 요청했어요. 앱에서 확인해 주세요.",
+    "injury_red": "[지킴이] {home} {loc}에서 낙상 후 부상이 의심돼요. 앱에서 확인해 주세요.",
     "checker_left": "[지킴이] {home} {loc} 낙상을 확인하던 가족이 그룹을 떠났어요. 앱에서 확인해 주세요.",
     "reported": "[지킴이] {home} {loc} 낙상: 119 신고가 기록됐어요(모의 신고, 실제 119에는 연락되지 않았어요). 앱에서 확인해 주세요.",
     "auto_reported": "[지킴이] {home} {loc} 낙상: 아무도 확인하지 않아 자동 119 신고가 기록됐어요(모의 신고, 실제 119에는 연락되지 않았어요). 앱에서 확인해 주세요.",
@@ -228,6 +240,7 @@ TELEGRAM_TEXT = {
     "family_alert": "[지킴이] {home} {loc}에서 낙상이 감지됐는데 60초 동안 응답이 없어요. 앱에서 확인해 주세요.",
     "help": "[지킴이] {home} {loc}: 낙상 후 {name}님이 도움을 요청했어요 ({n}번째). 앱에서 확인해 주세요.",
     "self_ok": "[지킴이] {home} {loc}: {name}님이 괜찮다고 응답했어요.",
+    "injury_red": "[지킴이] {home} {loc}: {name}님이 낙상 후 부상 확인에서 위험한 답을 했어요. 앱에서 확인해 주세요.",
     "checked": "[지킴이] {home} {loc}: {name}님이 확인하고 있어요. 자동 신고는 멈췄어요.",
     "checker_left": "[지킴이] {home} {loc}: 확인하던 가족이 그룹을 떠났어요. 다른 가족이 앱에서 확인해 주세요.",
     "closed": "[지킴이] {home} {loc}: {name}님이 괜찮은 것을 확인하고 종료했어요.",

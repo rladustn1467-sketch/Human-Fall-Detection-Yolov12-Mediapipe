@@ -19,7 +19,9 @@
   const LIVE = FD.MODE === 'live';
   // 실제 모드: 신고 기록과 별도로 119에 직접 전화 (사용자 결정 2026-10-30). tel: 은 전화 앱을 번호가 입력된
   // 상태로 열 뿐이고 통화 버튼은 사람이 누름. 앱이 자동으로 연락하는 기능은 없음. 테스트 모드에는 넣지 않음
-  const call119 = cls => LIVE ? `<a class="btn ${cls}" href="tel:119" data-call119="1">${ic('phone')} 119에 직접 전화</a>` : '';
+  // 누르면 서버에 '119 전화 버튼 누름'만 기록 (통화 여부는 모름, records.js). 옆에 '119에 말할 내용' (소방청 신고 순서)
+  const call119 = (cls, id) => LIVE ? `<a class="btn ${cls}" href="tel:119" data-call119="${esc(id || '')}">${ic('phone')} 119에 직접 전화</a>`
+    + (id ? `<button class="btn ${cls}" data-action="rec.script" data-id="${esc(id)}">${ic('list-ol')} 119에 말할 내용</button>` : '') : '';
 
   const mem = {};        // 사고별 사용자 화면 상태 { min, help, lvl }
   let flow = null;       // { id, step: 'pick'|'confirm', selected: [], unknown, from }
@@ -68,8 +70,149 @@
       <div class="ring__num"><span ${big}>--</span><small>${small}</small></div></div>`;
   }
 
+  /* ---------- 부상 질문 (injury.py, 2-1단계: 본인 폰 버튼) ----------
+     근거와 순서: humanfall/reports/2-1단계 부상 질문 구현 계획.md. 진단이 아닌 참고용 질문 */
+  const Q = {
+    breath: ['숨쉬기 힘들거나 가슴이 아프세요?', '숨쉬기·가슴'],
+    head: ['넘어질 때 머리를 부딪히셨어요?', '머리 부딪힘'],
+    spine: ['목·허리·엉덩이(고관절)가 많이 아프세요?', '목·허리·고관절 통증'],
+    bleed: ['피가 많이 나세요?', '출혈'],
+    weak: ['팔이나 다리에 힘이 빠지거나 저린 곳이 있으세요?', '힘 빠짐·저림'],
+    dizzy: ['어지러우세요?', '어지럼'],
+    nausea: ['속이 메스꺼우세요?', '메스꺼움'],
+    vomit: ['토하셨어요?', '구토'],
+    pain: ['아픈 곳이 있나요?', '아픈 곳'],
+    getup: ['혼자 일어날 수 있을 것 같으세요?', '혼자 일어남']
+  };
+  const Q_ORDER = ['breath', 'head', 'spine', 'bleed', 'weak', 'dizzy', 'nausea', 'vomit', 'pain', 'getup'];
+  const PAIN_SITE = { head: '머리', neck_back: '목·허리', hip_leg: '엉덩이·다리', arm: '팔' };
+  const ANS = { yes: '네', no: '아니요', unknown: '모르겠어요' };
+  const painText = v => (v === 'none' ? '없음' : String(v || '').split(',').map(p => { const [s, l] = p.split(':'); return `${PAIN_SITE[s] || s}(${l === 'much' ? '많이' : '조금'})`; }).join(', '));
+  const ansText = (item, v) => (item === 'pain' ? painText(v) : ANS[v] || v);
+  const ON = { own_phone: '본인 폰', detector_phone: '감지 폰', family_phone: '가족 폰' };
+  const qState = {};   // 사고별 화면 상태 { back: 다시 답할 질문, pain: {부위: 정도} }
+  const newUid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Date.now()) + Math.random().toString(36).slice(2, 12));
+
+  /* 지금 물을 질문: 되돌리기 중이면 그 질문, 아니면 서버가 알려 준 다음 질문 */
+  function currentQuestion(inc) {
+    const st = qState[inc.id] || {};
+    return st.back || (inc.injury && inc.injury.next) || null;
+  }
+  /* 감지 폰이 먼저 묻는 사고(2-2단계): 감지 폰에 30초 동안 답이 없으면 본인 폰에서도 질문 (결정 9·15) */
+  function ownPhoneDue(inc) {
+    const j = inc.injury;
+    return !!(j && j.state === 'asking' && !inc.selfOkAt && j.startedBy === 'device' && j.ownPhoneAt && FD.Store.now() >= j.ownPhoneAt);
+  }
+  /* 본인 폰에 질문을 보여 줄 때: '괜찮아요'·'도움이 필요해요'를 눌렀거나(본인 폰에서 시작), 감지 폰 대체 시간이 됨 */
+  function showQuestions(inc) {
+    const j = inc.injury;
+    if (!j || j.state !== 'asking' || !currentQuestion(inc)) return false;
+    if (j.startedBy !== 'device') return true;
+    return !!(inc.selfOkAt || inc.helpTimes.length || ownPhoneDue(inc));
+  }
+  function questionView(inc) {
+    const item = currentQuestion(inc);
+    const answers = (inc.injury && inc.injury.answers) || {};
+    const done = Q_ORDER.filter(i => answers[i]).length;
+    const prev = Q_ORDER.slice(0, Q_ORDER.indexOf(item)).reverse().find(i => answers[i]);
+    const status = inc.status === 'help' ? '가족에게 도움을 요청했어요. ' : inc.status === 'no_response' ? '가족에게 알렸어요. '
+      : ownPhoneDue(inc) ? '감지 폰에 답이 없어 여기서도 여쭤볼게요. ' : '';
+    // 아직 '괜찮아요'·'도움이 필요해요'를 누르지 않았으면 그 버튼도 함께 (60초 응답은 이 버튼으로만)
+    const quick = inc.status === 'detected' && !inc.selfOkAt
+      ? `<button class="btn btn--white btn--lg" data-action="em.ok" data-id="${inc.id}">${ic('thumbs-up')} 괜찮아요</button><button class="btn btn--white btn--lg" data-action="em.help" data-id="${inc.id}">${ic('hand')} 도움이 필요해요</button>` : '';
+    const cur = answers[item] ? answers[item].answer : null;
+    let choices;
+    if (item === 'pain') {
+      const st = qState[inc.id] = qState[inc.id] || {};
+      st.pain = st.pain || {};
+      choices = `<div class="stack">${Object.keys(PAIN_SITE).map(k => {
+        const lv = st.pain[k];
+        return `<div class="inj-pain"><span class="inj-pain__site">${PAIN_SITE[k]}</span>
+          <button class="btn btn--lg ${lv === 'little' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="little" aria-pressed="${lv === 'little'}">조금</button>
+          <button class="btn btn--lg ${lv === 'much' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="much" aria-pressed="${lv === 'much'}">많이</button></div>`;
+      }).join('')}</div>`;
+    } else {
+      choices = ['yes', 'no', 'unknown'].map(v => `<button class="btn btn--lg ${cur === v ? 'btn--white-ok' : 'btn--white'} inj-ans" data-action="inj.ans" data-id="${inc.id}" data-item="${item}" data-v="${v}">${ANS[v]}</button>`).join('');
+    }
+    const body = `<p class="ov__small">${esc(status)}몇 가지만 여쭤볼게요 (${Math.min(done + 1, 10)}번째 질문)</p>
+      <h1 class="ov__title inj-q" style="margin-top:10px">${esc(Q[item][0])}</h1>
+      ${item === 'getup' ? '<p class="ov__lead">억지로 일어나지 마세요. 어렵다면 \'아니요\'를 눌러 주세요.</p>' : ''}
+      <p class="ov__small">아프거나 움직이기 어려우면 무리하게 일어나지 마세요.</p>`;
+    const foot = `${item === 'pain' ? `<button class="btn btn--white-ok btn--lg" data-action="inj.pain-done" data-id="${inc.id}">다음</button>
+        <button class="btn btn--white btn--lg" data-action="inj.pain-none" data-id="${inc.id}">아픈 곳 없어요</button>` : ''}${choices}
+      ${prev ? `<button class="btn btn--outline" data-action="inj.back" data-id="${inc.id}" data-item="${prev}">${ic('arrow-left')} 이전 질문</button>` : ''}
+      ${quick}${call119('btn--outline', inc.id)}`;
+    return wrap('ov--calm', `${top('부상 확인', { icon: 'stethoscope' })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
+  }
+  async function sendAnswer(id, item, value) {
+    const st = qState[id] = qState[id] || {};
+    let r;
+    try { r = await Act.answerInjury(id, item, value, newUid()); } catch (e) { UI.showError(e); sync(true); return; }
+    st.back = null;
+    if (item === 'pain') st.pain = {};
+    if (r && r.red) toast('가족에게 알렸어요. 움직이지 말고 기다리세요.');
+    else if (r && r.done) toast('부상 확인을 마쳤어요. 이상이 생기면 바로 도움을 요청하세요.', 'ok');
+    sync(true);
+  }
+  on('inj.ans', el => sendAnswer(el.dataset.id, el.dataset.item, el.dataset.v));
+  on('inj.back', el => { (qState[el.dataset.id] = qState[el.dataset.id] || {}).back = el.dataset.item; sync(true); });
+  on('inj.pain', el => {
+    const me = Sel.me(); const inc = me ? choose(me) : null; if (!inc) return;
+    const st = qState[inc.id] = qState[inc.id] || {}; st.pain = st.pain || {};
+    st.pain[el.dataset.site] = st.pain[el.dataset.site] === el.dataset.lv ? undefined : el.dataset.lv;
+    sync(true);
+  });
+  on('inj.pain-done', el => {
+    const st = qState[el.dataset.id] || {}; const parts = Object.keys(st.pain || {}).filter(k => st.pain[k]).map(k => `${k}:${st.pain[k]}`);
+    if (!parts.length) { toast("아픈 곳을 고르거나 '아픈 곳 없어요'를 눌러 주세요"); return; }
+    sendAnswer(el.dataset.id, 'pain', parts.join(','));
+  });
+  on('inj.pain-none', el => sendAnswer(el.dataset.id, 'pain', 'none'));
+
+  /* 가족·기록 화면의 부상 확인 요약 (위험 답 먼저, 답한 시각·기기, 확인 안 된 항목 수) */
+  function injurySummary(inc, o) {
+    const j = inc.injury; if (!j) return '';
+    o = o || {};
+    const a = j.answers || {};
+    const red = new Set(j.red || []);
+    const rows = Q_ORDER.filter(i => a[i]).sort((x, y) => (red.has(y) - red.has(x)))
+      .map(i => `<li class="${red.has(i) ? 'is-red' : ''}">${esc(Q[i][1])}: <b>${esc(ansText(i, a[i].answer))}</b> <small>· ${UI.clock(a[i].at)} · ${esc(ON[a[i].on] || '')}</small></li>`).join('');
+    const conflicts = (j.conflicts || []).map(c => `<li class="is-red">${esc(Q[c.item][1])}: <b>${esc(ansText(c.item, c.answer))}</b> <small>· 다른 기기의 답 · ${UI.clock(c.at)}</small></li>`).join('');
+    const unconf = (j.unconfirmed || []).length;
+    const state = { asking: '확인 중', done: '확인을 마침', red_flag: '위험한 답이 있어요', incomplete: '확인을 마치지 않음(미완료)' }[j.state] || '';
+    const headMed = a.head && ['yes', 'unknown'].includes(a.head.answer) && Object.values(inc.medShare || {}).includes('yes');
+    return `<div class="ov-note ov-note--list inj-sum${o.light ? ' inj-sum--light' : ''}">${ic('stethoscope')}<div><b>부상 확인 · ${esc(state)}</b>
+      ${rows || conflicts ? `<ul>${rows}${conflicts}</ul>` : '<p>아직 답이 없어요</p>'}
+      ${unconf ? `<p><small>확인 안 된 항목 ${unconf}개 (답하지 않았거나 '모르겠어요')</small></p>` : ''}
+      ${headMed ? '<p><b>머리를 부딪혔을 수 있고 출혈 관련 약을 복용 중이에요. 괜찮아 보여도 의료진 확인을 권해요.</b></p>' : ''}
+      <p><small>본인이 답한 참고 정보예요. 진단이 아니에요.</small></p></div></div>`;
+  }
+
+  /* 사고 중 자세 (서버 posture.py, 4단계, 사용자 결정 2026-11-16): 믿을 만한 '누운 자세 확인'과 '사람을 찾지 못함'만.
+     '낙상 자세 아님'은 보여 주지 않음 (누워 있어도 자주 나옴). 마지막 보고가 20초보다 오래되면 '현재 상태 미확인'.
+     기립은 판별하지 않으므로 항상 '기립 상태 미확인' */
+  const POSTURE_FRESH = 20 * S;
+  function postureCurrent(inc) {
+    const p = inc.posture || {};
+    if (!p.currentAt || FD.Store.now() - p.currentAt > POSTURE_FRESH || Sel.isTerminal(inc)) return 'unknown';
+    return p.current === 'lying' || p.current === 'not_seen' ? p.current : 'unknown';
+  }
+  function postureLines(inc, sep) {
+    const p = inc.posture || {};
+    const cur = postureCurrent(inc);
+    const lines = [];
+    if (cur === 'lying') lines.push(`현재: 누운 자세 확인 (${UI.clock(p.currentAt)} 기준)`);
+    else if (cur === 'not_seen') lines.push(`현재: 카메라가 사람을 찾지 못함 (${UI.clock(p.currentAt)} 기준 · 누워 있어도 그럴 수 있어요)`);
+    else lines.push(p.lastLyingAt ? `현재 상태 미확인 · 마지막 누운 자세 확인 ${UI.clock(p.lastLyingAt)}` : '현재 상태 미확인 (감지 이후 자세 정보 없음)');
+    if (cur !== 'unknown' && p.multi) lines.push('여러 사람이 보여 누구의 자세인지 구분할 수 없어요');
+    lines.push('기립 상태 미확인');
+    return lines.join(sep || ' · ');
+  }
+
   /* ---------- E-01 낙상자 ---------- */
   function viewVictim(inc, me) {
+    // '괜찮아요'·'도움이 필요해요'를 누른 뒤에는 부상 질문 (위험 답이 나오면 멈추고 아래 도움 요청 화면)
+    if (showQuestions(inc)) return questionView(inc);
     const h = Sel.home(inc.homeId);
     const nowT = FD.Store.now();
     const helpN = inc.helpTimes.length;
@@ -84,24 +227,41 @@
         ${ring(inc.detectedAt, inc.detectedAt + 60 * S, `data-secs="${inc.detectedAt + 60 * S}"`, '초 안에 응답해 주세요')}
         <p class="ov-peek">응답이 없으면 가족에게 알려요</p>
         <p class="ov__small" style="text-align:center">아프거나 움직이기 어려우면 무리하게 일어나지 마세요.</p>`;
-      foot = `${btnOk}${btnHelp}${btn119}${call119('btn--outline')}`;
+      foot = `${btnOk}${btnHelp}${btn119}${call119('btn--outline', inc.id)}`;
     } else if (inc.status === 'checking') {
       const who = Sel.person(inc.checkedBy);
       cls = 'ov--calm';
       body = `<h1 class="ov__title"><small>${esc(inc.location)} · 낙상 감지</small>${esc(who ? who.name : '가족')}님이<br>확인하고 있어요</h1>
-        <p class="ov__lead">가족이 상황을 확인 중이에요. 괜찮다면 아래 버튼을 눌러주세요.</p>
-        <span class="ov-state">${ic('user-check')} 감지 후 <span data-el="${inc.detectedAt}">--</span> 경과</span>`;
-      foot = `${btnOk}${btn119}${call119('btn--outline')}`;
+        <p class="ov__lead">가족이 상황을 확인 중이에요. 괜찮다면 아래 버튼을 눌러주세요.</p>`;
+      foot = `${btnOk}${btn119}${call119('btn--outline', inc.id)}`;
     } else {
-      body = `<h1 class="ov__title">${inc.status === 'help' ? '가족에게 도움을<br>요청했어요' : '가족에게 알렸어요'}</h1>
-        <p class="ov__lead">${esc(inc.location)}에서 낙상이 감지됐어요. ${inc.status === 'help' ? '가족이 곧 확인할 거예요.' : '60초 동안 응답이 없어 가족에게 알렸어요.'} 괜찮으시면 아래 버튼을 눌러주세요.</p>
-        <span class="ov-state">${ic('bell')} ${inc.status === 'help' ? `도움 요청 ${helpN}번째 · ` : ''}감지 후 <span data-el="${inc.detectedAt}">--</span></span>
-        <div class="big-count"><p class="big-count__label">자동 119 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>
-        <p class="ov__small" style="text-align:center">아무도 확인하지 않으면 자동으로 119에 신고돼요.</p>`;
-      foot = (inc.status === 'help' ? `${btnOk}${btnHelp}${btn119}` : `${btnOk}${btn119}`) + call119('btn--outline');
+      const red = inc.injury && inc.injury.state === 'red_flag';
+      body = `${red ? `<div class="ov-alert">${ic('circle-exclamation')}<span><b>움직이지 말고 기다리세요.</b><br>가족에게 알렸어요. 위험하면 아래 버튼으로 119에 직접 전화하세요.</span></div>` : ''}
+        <h1 class="ov__title">${inc.status === 'help' ? '가족에게 도움을<br>요청했어요' : '가족에게 알렸어요'}</h1>
+        <p class="ov__lead">${esc(inc.location)}에서 낙상이 감지됐어요. ${inc.status === 'help' ? '가족이 곧 확인할 거예요.' : '60초 동안 응답이 없어 가족에게 알렸어요.'}${inc.selfOkAt || red ? '' : ' 괜찮으시면 아래 버튼을 눌러주세요.'}</p>
+        ${inc.status === 'help' && helpN ? `<span class="ov-state">${ic('bell')} 도움 요청 ${helpN}번째</span>` : ''}
+        ${inc.autoReportAt ? `<div class="big-count"><p class="big-count__label">자동 119 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>
+        <p class="ov__small" style="text-align:center">아무도 확인하지 않으면 자동으로 119에 신고돼요.</p>` : ''}`;
+      foot = (inc.selfOkAt || red ? (inc.status === 'help' ? `${btnHelp}${btn119}` : btn119)
+        : inc.status === 'help' ? `${btnOk}${btnHelp}${btn119}` : `${btnOk}${btn119}`) + call119('btn--outline', inc.id);
     }
     void h; void nowT;
     return wrap(cls, `${top('긴급 · 낙상 감지', { icon: 'triangle-exclamation' })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
+  }
+
+  /* 복용 약 칸: 본인은 전체 약. 다른 사람은 그 사람이 미리 동의한 경우에만 '출혈 관련 약' 한 줄 (서버 medShare) */
+  function medCell(inc, p) {
+    if (!p.medicationsHidden) return `<span class="kv__v${p.medications == null ? ' muted' : ''}">${esc(UI.listLabel(p.medications))}</span>`;
+    const line = FD.Meds.shareLine(inc, p.id);
+    return line ? `<span class="kv__v">${esc(line)}</span>` : '<span class="kv__v muted">본인만 볼 수 있어요</span>';
+  }
+  /* 가족 사고 화면: 동의한 대상자의 출혈 관련 약 한 줄 (없으면 아무것도 보이지 않음) */
+  function medShareNote(inc, me) {
+    const lines = Object.keys(inc.medShare || {}).filter(id => id !== me.id).map(id => {
+      const p = Sel.person(id); const line = FD.Meds.shareLine(inc, id);
+      return p && line ? `${esc(p.name)}: ${esc(line)}` : '';
+    }).filter(Boolean);
+    return lines.length ? `<p class="ov-note">${ic('pills')}<span>${lines.join('<br>')}<br><small>본인이 미리 동의해 공유된 정보예요</small></span></p>` : '';
   }
 
   /* 가족이 할 일: 치료 지시가 아니라 일반적인 행동 안내만 (docs/PROTOTYPE_STATUS.md 의 근거) */
@@ -120,7 +280,9 @@
     const name = `${hname} · ${inc.location}`;
     const helpN = inc.helpTimes.length;
     const photo = `<div class="ov-photo">${UI.incidentPhoto(inc)}</div>`;
-    const detected = `<p class="ov__small">낙상 감지 ${UI.clock(inc.detectedAt)} · <span data-el="${inc.detectedAt}" data-suf=" 경과">--</span></p>`;
+    // 경과 시간은 '감지' 기준 (바닥에 있던 시간이 아님). 자세는 감지 폰이 확인한 것만 (설계 3장, 4단계)
+    const detected = `<p class="ov__small">낙상 감지 후 <span data-el="${inc.detectedAt}">--</span> 경과 (감지 ${UI.clock(inc.detectedAt)})<br>
+      ${esc(postureLines(inc, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</p>`;
     const btn119 = `<button class="btn btn--119" data-action="em.report-family" data-id="${inc.id}">${ic('truck-medical')} 119에 신고해주세요</button>`;
     const btnCall = `<button class="btn btn--call" data-action="em.call" data-id="${inc.id}">${ic('phone')} 전화 걸기</button>`;
     const btnMap = `<button class="btn btn--call" data-action="em.map" data-id="${inc.id}">${ic('map-location-dot')} 주소/지도 보기</button>`;
@@ -135,10 +297,10 @@
         : `<div class="ov-alert">${ic('circle-exclamation')}<span>${esc(who ? who.name : '가족')}님이 확인했지만 아직 종료되지 않았어요</span></div>`) : '';
       const body = `<span class="ov-state">${ic('user-check')} ${mine ? '제가 확인 중' : `${esc(who ? who.name : '가족')}님이 확인했어요`}</span>
         <h1 class="ov__title" style="margin-top:12px"><small>${esc(name)}</small>${mine ? '확인 중이에요' : `${esc(who ? who.name : '가족')}님이<br>확인 중이에요`}</h1>
-        <p class="ov__lead">${mine ? '직접 상황을 확인하고 있어요. ' : ''}감지 후 <b data-el="${inc.detectedAt}">--</b> 경과</p>
-        <p class="ov__small">자동 신고는 멈췄어요. 낙상 감지 ${UI.clock(inc.detectedAt)}</p>
-        ${alertBox}${again(inc)}${photo}${guide()}`;
-      const foot = `${mine ? `<button class="btn btn--white-calm btn--lg" style="background:#fff;color:var(--primary-d)" data-action="em.close" data-id="${inc.id}">${ic('circle-check')} 괜찮은 걸 확인했어요 (종료)</button>` : ''}${btn119}${call119('btn--call')}${contact}`;
+        <p class="ov__lead">${mine ? '직접 상황을 확인하고 있어요. ' : ''}낙상 감지 후 <b data-el="${inc.detectedAt}">--</b> 경과</p>
+        <p class="ov__small">자동 신고는 멈췄어요. 감지 ${UI.clock(inc.detectedAt)} · ${esc(postureLines(inc))}</p>
+        ${alertBox}${again(inc)}${injurySummary(inc)}${photo}${medShareNote(inc, me)}${guide()}`;
+      const foot = `${mine ? `<button class="btn btn--white-calm btn--lg" style="background:#fff;color:var(--primary-d)" data-action="em.close" data-id="${inc.id}">${ic('circle-check')} 괜찮은 걸 확인했어요 (종료)</button>` : ''}${btn119}${call119('btn--call', inc.id)}${contact}`;
       return wrap('ov--calm', `${top('낙상 알림 · 확인 중', { icon: 'user-check', close: true })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
     }
 
@@ -146,15 +308,18 @@
     const lastHelp = inc.helpTimes[helpN - 1];
     const body = `<h1 class="ov__title"><small>${isHelp ? `도움 요청 (${helpN}번째)` : '낙상 알림'}</small>${esc(name)}</h1>
       ${photo}
-      <p class="ov__lead" style="font-weight:700">${isHelp
+      <p class="ov__lead" style="font-weight:700">${isHelp && helpN
         ? `본인이 '도움이 필요해요'라고 응답했어요 (낙상 감지 후 ${UI.secLabel(lastHelp - inc.detectedAt)})`
+        : isHelp ? '부상 확인에서 위험한 답이 있었어요. 확인이 필요해요.'
+        : inc.selfOkAt ? "본인이 '괜찮아요'라고 응답했어요. 부상 확인 중이에요."
         : '60초 동안 응답이 없었어요. 확인이 필요해요.'}</p>
       ${isHelp && helpN ? `<div class="ov-help-times" aria-label="요청 시각">${inc.helpTimes.map(t => `<span>${UI.secLabel(t - inc.detectedAt)}</span>`).join('')}</div>` : ''}
-      <div class="big-count"><p class="big-count__label">자동 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>
+      ${inc.autoReportAt ? `<div class="big-count"><p class="big-count__label">자동 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>` : ''}
       ${detected}
-      <p class="ov-note">${ic('clock')}<span>180초 동안 아무도 누르지 않으면 자동으로 119 신고를 해요.</span></p>
-      ${guide()}`;
-    const foot = `<button class="btn btn--white btn--lg" data-action="em.take" data-id="${inc.id}">${ic('hand-holding-heart')} 확인했어요, 제가 처리할게요</button>${btn119}${call119('btn--call')}${contact}`;
+      ${injurySummary(inc)}
+      ${inc.autoReportAt ? `<p class="ov-note">${ic('clock')}<span>180초 동안 아무도 누르지 않으면 자동으로 119 신고를 해요.</span></p>` : ''}
+      ${medShareNote(inc, me)}${guide()}`;
+    const foot = `<button class="btn btn--white btn--lg" data-action="em.take" data-id="${inc.id}">${ic('hand-holding-heart')} 확인했어요, 제가 처리할게요</button>${btn119}${call119('btn--call', inc.id)}${contact}`;
     return wrap('', `${top(isHelp ? '긴급 · 도움 요청' : '긴급 · 낙상 알림', { close: true })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
   }
   on('em.min', () => { const me = Sel.me(); const inc = choose(me); if (inc) { (mem[inc.id] = mem[inc.id] || {}).min = true; mem[inc.id].lvl = alertLevel(inc, me); } sync(true); });
@@ -199,7 +364,8 @@
         ${people.map(p => `<div class="person-block"><h4>${esc(p.name)}</h4><div class="kv">
           <div class="kv__row"><span class="kv__k">생년월일</span><span class="kv__v${p.birth ? '' : ' muted'}">${p.birth ? UI.birthLabel(p.birth) : '미등록'}</span></div>
           <div class="kv__row"><span class="kv__k">지병</span><span class="kv__v${p.conditions == null ? ' muted' : ''}">${esc(UI.listLabel(p.conditions))}</span></div>
-          <div class="kv__row"><span class="kv__k">복용 약</span><span class="kv__v${p.medications == null ? ' muted' : ''}">${esc(UI.listLabel(p.medications))}</span></div></div></div>`).join('')}
+          <div class="kv__row"><span class="kv__k">복용 약</span>${medCell(inc, p)}</div></div></div>`).join('')}
+        ${inc.injury ? `<h3 style="margin-top:6px">부상 확인 (본인 답)</h3>${injurySummary(inc, { light: true })}` : ''}
         <div class="confirm-doc__msg"><b>119에 보낼 문구</b>낙상이 감지되어 구급 출동을 요청합니다. 위치와 환자 정보는 아래와 같습니다.</div>
       </div>
     </div><div class="ov__foot"><button class="btn btn--119-dark btn--lg" data-action="em.send" data-id="${inc.id}">${ic('paper-plane')} 전송</button></div>`);
@@ -234,7 +400,7 @@
       ${inc.status === 'reported' ? `<p class="ov-note">${ic('shield-halved')}<span>이미 신고가 접수되어 추가로 신고할 수 없어요.</span></p>` : ''}
       <div class="ov-photo">${UI.incidentPhoto(inc)}</div>
       <p class="ov__small">낙상 감지 ${UI.dateTime(inc.detectedAt)}</p>
-    </div><div class="ov__foot">${inc.status === 'reported' ? call119('btn--white btn--lg') : ''}<button class="btn btn--white btn--lg" style="color:#1d2f35" data-action="em.dismiss" data-id="${inc.id}">확인</button></div>`);
+    </div><div class="ov__foot">${inc.status === 'reported' ? call119('btn--white btn--lg', inc.id) : ''}<button class="btn btn--white btn--lg" style="color:#1d2f35" data-action="em.dismiss" data-id="${inc.id}">확인</button></div>`);
   }
   on('em.dismiss', el => run(() => Act.dismiss(el.dataset.id, Sel.meId())));
 
@@ -301,7 +467,9 @@
       if (Sel.isTerminal(inc)) view = 'ended';
       else if (flow) view = flow.step;
       else view = role === 'victim' ? 'victim' : 'family';
-      sig = [inc.id, view, inc.status, inc.helpTimes.length, inc.checkedBy, alertLevel(inc, me), flow ? flow.selected.join(',') + flow.unknown : '', me.id, inc.closedAt, inc.reportedBy].join('|');
+      const inj = inc.injury ? [inc.injury.state, inc.injury.next, Object.keys(inc.injury.answers || {}).length, JSON.stringify(qState[inc.id] || {}), ownPhoneDue(inc)].join(':') : '';
+      const pos = inc.posture ? [postureCurrent(inc), inc.posture.currentAt, inc.posture.lastLyingAt, inc.posture.multi].join(':') : '';
+      sig = [inc.id, view, inc.status, inc.helpTimes.length, inc.checkedBy, alertLevel(inc, me), flow ? flow.selected.join(',') + flow.unknown : '', me.id, inc.closedAt, inc.reportedBy, inc.selfOkAt, inj, pos].join('|');
       if (force || sig !== lastSig) {
         html = view === 'victim' ? viewVictim(inc, me) : view === 'family' ? viewFamily(inc, me) : view === 'pick' ? viewPick(inc, me) : view === 'confirm' ? viewConfirm(inc, me) : viewEnded(inc, me);
       }
@@ -321,7 +489,7 @@
 
   FD.Emergency = {
     open(id) { const m = mem[id] = mem[id] || {}; m.min = false; sync(true); },
-    render, sync,
+    render, sync, injurySummary, Q, ansText, postureLines,
     reset() { flow = null; lastSig = ''; }
   };
 })();

@@ -13,7 +13,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -30,8 +30,15 @@ import db
 import devices
 import push
 import door_codes
+import location
+import medications
 import escalation
+import care
+import manual_falls
+import prevention
+import followups
 import incidents
+import injury
 import legacy_devices
 import notify_rules
 import people as people_mod
@@ -193,6 +200,7 @@ def _timeout_watcher(stop):
             with db.session(DB_PATH) as conn:
                 background.run_each([
                     ("사고 시간", lambda: incidents.tick(conn)),
+                    ("낙상 뒤 확인", lambda: followups.tick(conn)),
                     ("기기 상태", lambda: devices.watch(conn, started)),
                     ("문자", lambda: alerts.process_due(conn, SMS_SENDER, incidents.now_ms())),
                     ("텔레그램", lambda: alerts.process_telegram_due(conn, TELEGRAM_CHANNEL, incidents.now_ms())),
@@ -843,12 +851,20 @@ class OnboardedBody(BaseModel):
     onboarded: bool
 
 
+class MedItem(BaseModel):
+    # 약 하나: 입력한 이름, 고른 성분(고정 성분표의 키), 아스피린이면 용량(low/pain). medications.py 가 다시 검사
+    text: str = Field(max_length=100)
+    ingredients: Optional[List[str]] = Field(default=None, max_length=5)
+    aspirinDose: Optional[str] = Field(default=None, max_length=10)
+    category: Optional[str] = Field(default=None, max_length=10)   # bp/diabetes/thinner/osteo (이름을 몰라도 종류만)
+
+
 class ProfileBody(BaseModel):
     # 휴대전화 번호(로그인 아이디) 변경은 문자 인증 단계에서. 보내도 쓰지 않음
     name: str = Field(max_length=100)
     birth: Optional[str] = Field(default=None, max_length=20)
     conditions: Optional[List[str]] = Field(default=None, max_length=100)
-    medications: Optional[List[str]] = Field(default=None, max_length=100)
+    medications: Optional[List[Union[str, MedItem]]] = Field(default=None, max_length=100)
 
 
 class PrefBody(BaseModel):
@@ -859,7 +875,7 @@ class PrefBody(BaseModel):
 class SetupInfo(BaseModel):
     birth: Optional[str] = Field(default=None, max_length=20)
     conditions: Optional[List[str]] = Field(default=None, max_length=100)
-    medications: Optional[List[str]] = Field(default=None, max_length=100)
+    medications: Optional[List[Union[str, MedItem]]] = Field(default=None, max_length=100)
 
 
 class SetupHome(BaseModel):
@@ -1111,6 +1127,79 @@ def api_v2_push_token_delete(body: PushTokenBody, request: Request):
         return JSONResponse({"ok": True}, headers=NO_STORE)
 
 
+# ---- 가족 안심 위치 공유 (선택 기능, FD_LOCATION_SHARING=1 일 때만, location.py) ----
+# 위치는 HTTPS(학교 서버, 앞단 프록시가 알려 준 https) 또는 이 컴퓨터 안(127.0.0.1, 개발·에뮬레이터 adb reverse)
+# 에서만 받고 보여 줌. 값은 본문으로만 받고 로그·오류 응답에 남기지 않음 (422 처리기는 값을 돌려주지 않음)
+class LocationShareBody(BaseModel):
+    agree: Any = None
+
+
+class LocationBody(BaseModel):
+    lat: Any = None
+    lng: Any = None
+    accuracy: Any = None
+    ageMs: Any = None
+
+
+def _session_hash(request: Request):
+    return accounts._token_hash(request.cookies.get(SESSION_COOKIE))
+
+
+def _location_request(request: Request):
+    if not location.enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
+    host = request.client.host if request.client else ""
+    if request.url.scheme != "https" and host not in ("127.0.0.1", "::1"):
+        raise accounts.AccountError(403, "위치 공유는 보안 연결(HTTPS)에서만 쓸 수 있어요.")
+
+
+@app.get("/api/v2/me/location-share")
+def api_v2_location_status(request: Request):
+    _location_request(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        return JSONResponse(location.status(conn, user_id, _session_hash(request), time.time()), headers=NO_STORE)
+
+
+@app.post("/api/v2/me/location-share")
+def api_v2_location_start(body: LocationShareBody, request: Request):
+    _check_origin(request)
+    _location_request(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        location.start(conn, user_id, _session_hash(request), body.agree, time.time())
+        return JSONResponse(location.status(conn, user_id, _session_hash(request), time.time()), headers=NO_STORE)
+
+
+@app.delete("/api/v2/me/location-share")
+def api_v2_location_stop(request: Request):
+    _check_origin(request)
+    _location_request(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        location.stop(conn, user_id)
+        return JSONResponse(location.status(conn, user_id, _session_hash(request), time.time()), headers=NO_STORE)
+
+
+@app.post("/api/v2/me/location")
+def api_v2_location_update(body: LocationBody, request: Request):
+    _check_origin(request)
+    _location_request(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        saved = location.update(conn, user_id, _session_hash(request), body.lat, body.lng, body.accuracy, body.ageMs,
+                                time.time())
+        return JSONResponse({"ok": True, "saved": saved}, headers=NO_STORE)
+
+
+@app.get("/api/v2/family/locations")
+def api_v2_family_locations(request: Request):
+    _location_request(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        return JSONResponse(location.family(conn, user_id, time.time()), headers=NO_STORE)
+
+
 # C단계: 내 정보·집·탈퇴. 모두 로그인한 사람 본인 기준이고, 집 id 는 그 사람 그룹 안에서만 찾음 (people.py)
 @app.post("/api/v2/me/password")
 def api_v2_password(body: ChangePasswordBody, request: Request):
@@ -1124,10 +1213,35 @@ def api_v2_password(body: ChangePasswordBody, request: Request):
 @app.post("/api/v2/me/profile")
 def api_v2_profile(body: ProfileBody, request: Request):
     _check_origin(request)
-    health = {k: getattr(body, k) for k in ("birth", "conditions", "medications") if k in body.model_fields_set}
+    data = body.model_dump()   # 약 항목(MedItem)도 dict 로
+    health = {k: data[k] for k in ("birth", "conditions", "medications") if k in body.model_fields_set}
     with db.session(DB_PATH) as conn:
         user_id = _require_user(conn, request)
         people_mod.update_profile(conn, user_id, body.name, health)
+        return _state_response(conn, user_id)
+
+
+class ConsentBody(BaseModel):
+    kind: str = Field(max_length=10)   # store: 약 정보 저장, share: 사고 때 가족에게 출혈 관련 약 여부, care_share: 진료 기록 가족 공유
+    granted: bool
+
+
+@app.get("/api/v2/medications/search")
+def api_v2_med_search(request: Request, q: str = "", category: str = ""):
+    # 고정 성분표·제품명에서만 찾음 (외부 API·AI 없음). 로그인한 사람만. q 없이 category 면 그 종류의 대표 약
+    with db.session(DB_PATH) as conn:
+        _require_user(conn, request)
+    if not q.strip() and category:
+        return {"results": medications.examples(category[:20])}
+    return {"results": medications.search(q[:40])}
+
+
+@app.post("/api/v2/me/consents")
+def api_v2_consent(body: ConsentBody, request: Request):
+    _check_origin(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        medications.set_consent(conn, user_id, body.kind, body.granted)
         return _state_response(conn, user_id)
 
 
@@ -1245,6 +1359,23 @@ def api_v2_incident_self_ok(incident_id: str, request: Request):
     return _incident_action(request, incidents.self_ok, incident_id)
 
 
+class InjuryAnswerBody(BaseModel):
+    # 낙상 직후 부상 질문 하나의 답 (injury.py 가 다시 검사). uid: 폰이 만든 고유 값 (다시 보내도 한 번만 저장)
+    item: str = Field(max_length=20)
+    answer: str = Field(max_length=100)
+    uid: str = Field(max_length=64)
+
+
+@app.post("/api/v2/incidents/{incident_id}/answers")
+def api_v2_incident_answer(incident_id: str, body: InjuryAnswerBody, request: Request):
+    _check_origin(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        result = injury.answer(conn, user_id, incident_id, body.item, body.answer, body.uid)
+        return JSONResponse({"authenticated": True, "me_id": user_id, "state": accounts.state_for(conn, user_id),
+                             "injury": result}, headers=NO_STORE)
+
+
 @app.post("/api/v2/incidents/{incident_id}/help")
 def api_v2_incident_help(incident_id: str, request: Request):
     return _incident_action(request, incidents.self_help, incident_id)
@@ -1264,6 +1395,195 @@ def api_v2_incident_close(incident_id: str, request: Request):
 def api_v2_incident_report(incident_id: str, body: ReportBody, request: Request):
     # 119 신고는 모의 기록만 (report_kind='simulation'). 실제 119 전화·문자·외부 요청은 없음
     return _incident_action(request, incidents.report, incident_id, body.targetIds)
+
+
+# ---- 사고 뒤 기록 (care.py, 3단계): 실제 119 통화 기록과 진료 기록. 앱은 119 에 연락하지 않음 ----
+class Call119PromptBody(BaseModel):
+    choice: str = Field(max_length=12)          # called / not_called / skip
+    details: Optional[dict] = None
+
+
+def _record_action(request: Request, action, *args):
+    _check_origin(request)
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        action(conn, user_id, *args)
+        return _state_response(conn, user_id)
+
+
+def _small(body: dict):
+    if not isinstance(body, dict) or len(json.dumps(body, ensure_ascii=False)) > 4000:
+        raise accounts.AccountError(400, "입력이 너무 길어요.")
+    return body
+
+
+@app.post("/api/v2/incidents/{incident_id}/call119/pressed")
+def api_v2_call119_pressed(incident_id: str, request: Request):
+    # 119 전화 버튼을 눌렀다는 기록만 (전화는 휴대폰 전화 앱이 열고, 통화 버튼은 사람이 누름)
+    return _record_action(request, care.pressed, incident_id)
+
+
+@app.post("/api/v2/incidents/{incident_id}/call119/prompt")
+def api_v2_call119_prompt(incident_id: str, body: Call119PromptBody, request: Request):
+    return _record_action(request, care.answer_prompt, incident_id, body.choice, _small(body.details or {}))
+
+
+@app.post("/api/v2/incidents/{incident_id}/call119")
+def api_v2_call119_add(incident_id: str, body: dict, request: Request):
+    return _record_action(request, care.add_call, incident_id, _small(body))
+
+
+@app.put("/api/v2/call119/{record_id}")
+def api_v2_call119_update(record_id: str, body: dict, request: Request):
+    return _record_action(request, care.update_call, record_id, _small(body))
+
+
+@app.delete("/api/v2/call119/{record_id}")
+def api_v2_call119_delete(record_id: str, request: Request):
+    return _record_action(request, care.delete_call, record_id)
+
+
+@app.post("/api/v2/incidents/{incident_id}/care")
+def api_v2_care_add(incident_id: str, body: dict, request: Request):
+    return _record_action(request, care.add_care, incident_id, _small(body))
+
+
+@app.put("/api/v2/care/{care_id}")
+def api_v2_care_update(care_id: str, body: dict, request: Request):
+    return _record_action(request, care.update_care, care_id, _small(body))
+
+
+@app.delete("/api/v2/care/{care_id}")
+def api_v2_care_delete(care_id: str, request: Request):
+    return _record_action(request, care.delete_care, care_id)
+
+
+# ---- 낙상 뒤 24·48·72시간 확인 (followups.py, 5-1단계). 본인 또는 가족이 대신 답함 ----
+class FollowupAnswerBody(BaseModel):
+    answers: Dict[str, Any]
+    uid: str = Field(max_length=64)
+    subjectId: Optional[str] = Field(default=None, max_length=40)
+
+
+class TrackingEndBody(BaseModel):
+    reason: str = Field(max_length=12)   # self (다 나았어요) / not_a_fall (넘어지지 않았어요)
+
+
+@app.post("/api/v2/followups/{followup_id}/answers")
+def api_v2_followup_answer(followup_id: str, body: FollowupAnswerBody, request: Request):
+    _check_origin(request)
+    if len(json.dumps(body.answers, ensure_ascii=False)) > 2000:
+        raise accounts.AccountError(400, "답이 너무 길어요.")
+    with db.session(DB_PATH) as conn:
+        user_id = _require_user(conn, request)
+        result = followups.answer(conn, user_id, followup_id, body.answers, body.uid, body.subjectId)
+        return JSONResponse({"authenticated": True, "me_id": user_id, "state": accounts.state_for(conn, user_id),
+                             "followup": result}, headers=NO_STORE)
+
+
+class DeviceFollowupStateBody(BaseModel):
+    incident_id: str = Field(max_length=60)
+
+
+class DeviceFollowupAnswerBody(BaseModel):
+    incident_id: str = Field(max_length=60)
+    followup_id: Any = None
+    answers: Dict[str, Any]
+    uid: str = Field(max_length=64)
+
+
+@app.post("/api/v2/device/injury/help")
+def api_v2_device_injury_help(body: DeviceFollowupStateBody, request: Request):   # incident_id 하나 (같은 모양)
+    # 감지 폰의 '도와 주세요' 버튼이나 음성 '도와줘' (6단계): 가족에게 알림. 119 에는 연락하지 않음
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        injury.device_help(conn, device, body.incident_id)
+        return JSONResponse({"ok": True, **injury.device_state(conn, device, body.incident_id)}, headers=NO_STORE)
+
+
+@app.post("/api/v2/device/followup/help")
+def api_v2_device_followup_help(body: DeviceFollowupStateBody, request: Request):
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        followups.device_symptom(conn, device, body.incident_id)
+        return JSONResponse({"ok": True}, headers=NO_STORE)
+
+
+@app.post("/api/v2/device/followup/state")
+def api_v2_device_followup_state(body: DeviceFollowupStateBody, request: Request):
+    # 감지 전용 공기계의 낙상 뒤 확인 화면 (기기 토큰, 그 집의 사고만). 이름·약·가족 정보는 보내지 않음
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        return JSONResponse(followups.device_state(conn, device, body.incident_id), headers=NO_STORE)
+
+
+@app.post("/api/v2/device/followup/answer")
+def api_v2_device_followup_answer(body: DeviceFollowupAnswerBody, request: Request):
+    if len(json.dumps(body.answers, ensure_ascii=False)) > 2000:
+        raise accounts.AccountError(400, "답이 너무 길어요.")
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        return JSONResponse(followups.device_answer(conn, device, body.incident_id, body.followup_id, body.answers, body.uid),
+                            headers=NO_STORE)
+
+
+# ---- 예방 탭 (prevention.py, 8단계): 점검·측정은 본인만, 운동 기록·응원은 그룹 ----
+class PreventEntryBody(BaseModel):
+    kind: str = Field(max_length=20)
+    answers: Any = None
+
+
+class ExerciseBody(BaseModel):
+    day: str = Field(max_length=10)
+    program: str = Field(max_length=10)
+
+
+class CheerBody(BaseModel):
+    to: str = Field(max_length=40)
+    week: str = Field(max_length=8)
+
+
+@app.post("/api/v2/prevention/entries")
+def api_v2_prevent_entry(body: PreventEntryBody, request: Request):
+    if len(json.dumps(body.answers, ensure_ascii=False)) > 1000:
+        raise accounts.AccountError(400, "답이 너무 길어요.")
+    return _record_action(request, prevention.add_entry, body.kind, body.answers)
+
+
+@app.post("/api/v2/prevention/exercise")
+def api_v2_prevent_exercise(body: ExerciseBody, request: Request):
+    return _record_action(request, prevention.log_exercise, body.day, body.program)
+
+
+@app.delete("/api/v2/prevention/exercise/{log_id}")
+def api_v2_prevent_exercise_delete(log_id: str, request: Request):
+    return _record_action(request, prevention.delete_exercise, log_id)
+
+
+@app.post("/api/v2/prevention/cheer")
+def api_v2_prevent_cheer(body: CheerBody, request: Request):
+    return _record_action(request, prevention.cheer, body.to, body.week)
+
+
+# ---- 진료용 기록: 카메라가 놓친 낙상·넘어질 뻔함 직접 추가 (manual_falls.py, 7단계) ----
+@app.post("/api/v2/manual-falls")
+def api_v2_manual_fall_add(body: dict, request: Request):
+    return _record_action(request, manual_falls.add, _small(body))
+
+
+@app.delete("/api/v2/manual-falls/{record_id}")
+def api_v2_manual_fall_delete(record_id: str, request: Request):
+    return _record_action(request, manual_falls.delete, record_id)
+
+
+@app.post("/api/v2/incidents/{incident_id}/tracking/end")
+def api_v2_tracking_end(incident_id: str, body: TrackingEndBody, request: Request):
+    return _record_action(request, followups.end, incident_id, body.reason)
+
+
+@app.post("/api/v2/incidents/{incident_id}/tracking/symptom")
+def api_v2_tracking_symptom(incident_id: str, request: Request):
+    return _record_action(request, followups.symptom, incident_id)
 
 
 @app.post("/api/v2/incidents/{incident_id}/dismiss")
@@ -1305,6 +1625,7 @@ class DevicePairBody(BaseModel):
 
 class DeviceHeartbeatBody(BaseModel):
     cameraOk: Any = None
+    posture: Optional[Dict[str, Any]] = None   # 사고 중에만: {posture, persons, frames} (posture.py)
     appVersion: Any = None
     batteryPercent: Any = None
     charging: Any = None
@@ -1360,7 +1681,8 @@ def api_v2_device_heartbeat(body: DeviceHeartbeatBody, request: Request):
     with db.session(DB_PATH) as conn:
         device = devices.authenticate(conn, request.headers.get("authorization"))
         health = {"battery": body.batteryPercent, "charging": body.charging, "hot": body.hot}
-        return JSONResponse(devices.heartbeat(conn, device, body.cameraOk, body.appVersion, health=health), headers=NO_STORE)
+        return JSONResponse(devices.heartbeat(conn, device, body.cameraOk, body.appVersion, health=health,
+                                              posture_report=body.posture), headers=NO_STORE)
 
 
 class DeviceEnabledBody(BaseModel):
@@ -1409,6 +1731,34 @@ def api_v2_device_fall(body: DeviceFallBody, request: Request):
             except Exception as e:
                 print(f"[device] 사진을 저장·연결하지 못함 (사고·알림은 그대로): {type(e).__name__}: {e}")
         return JSONResponse({"ok": True, "incident_id": incident_id, "image_saved": image_saved}, headers=NO_STORE)
+
+
+class DeviceInjuryStateBody(BaseModel):
+    incident_id: str = Field(max_length=60)
+
+
+class DeviceInjuryAnswerBody(BaseModel):
+    incident_id: str = Field(max_length=60)
+    item: str = Field(max_length=20)
+    answer: str = Field(max_length=100)
+    uid: str = Field(max_length=64)
+    ageMs: Any = 0   # 인터넷이 끊겨 늦게 보낸 답: 실제로 답한 시각 (최대 10분)
+
+
+@app.post("/api/v2/device/injury/state")
+def api_v2_device_injury_state(body: DeviceInjuryStateBody, request: Request):
+    # 감지 폰 질문 화면: 무엇을 물을지, 그만 물을지 (기기 토큰, 그 집의 사고만). 이름·약·가족 정보는 보내지 않음
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        return JSONResponse(injury.device_state(conn, device, body.incident_id), headers=NO_STORE)
+
+
+@app.post("/api/v2/device/injury/answer")
+def api_v2_device_injury_answer(body: DeviceInjuryAnswerBody, request: Request):
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        result = injury.device_answer(conn, device, body.incident_id, body.item, body.answer, body.uid, body.ageMs)
+        return JSONResponse(dict(result, **injury.device_state(conn, device, body.incident_id)), headers=NO_STORE)
 
 
 @app.post("/api/v2/notifications/read")

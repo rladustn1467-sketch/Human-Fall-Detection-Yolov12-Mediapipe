@@ -46,10 +46,48 @@
             android:theme="@style/AppTheme.NoActionBar"
             android:exported="false" />
 
+        <!-- 감지 전용 폰의 낙상 직후 부상 질문 (2-2단계). 잠금 화면 위에 이 화면만 보임 (앱은 잠긴 채로) -->
+        <activity
+            android:name=".detect.FallQuestionActivity"
+            android:label="부상 확인"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:exported="false" />
+        <activity
+            android:name=".detect.FollowupActivity"
+            android:label="낙상 뒤 확인"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <!-- 부상 질문 알림의 네·아니요 버튼 (앱 안에서만 보냄) -->
+        <receiver android:name=".detect.FallAnswerReceiver" android:exported="false" />
+
+        <!-- 이 휴대폰을 연결하기 전 짧은 테스트 (배터리 제한 안내 → 사람이 잘 보이는지). 가입 4단계·홈의 '이 휴대폰' 카드에서 열림 -->
+        <activity
+            android:name=".detect.SetupTestActivity"
+            android:label="@string/detect_title"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:exported="false" />
+
         <!-- 카메라 연속 프레임 → 낙상 판단 → 서버 전송. 카메라를 쓰는 포그라운드 서비스 (알림이 계속 보임) -->
         <service
             android:name=".detect.DetectionService"
             android:foregroundServiceType="camera"
+            android:exported="false" />
+
+        <!-- 가족 위치 공유: 화면이 꺼져 있어도 위치를 보내는 포그라운드 서비스 (앱 화면에서 켤 때만 시작, 알림이 계속 보임) -->
+        <service
+            android:name=".location.LocationShareService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
+        <!-- 네트워크가 없어 못 보낸 '위치 공유 끄기'를 연결되면 다시 보냄 (안드로이드 JobScheduler) -->
+        <service
+            android:name=".location.PendingDelete"
+            android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
         <!-- 휴대폰 재시작·앱 업데이트 뒤: 감지하던 휴대폰이면 '감지가 멈춰 있어요' 알림 (카메라 서비스는 직접 시작할 수 없음) -->
@@ -86,4 +124,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 절전 때문에 감지가 멈추지 않도록 사용자에게 예외를 물어봄 (감지 화면) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 가족 안심 위치 공유 (선택 기능): 앱 화면에서 켜면 위치 서비스(location/)가 화면이 꺼져도 위치를 보냄.
+         '앱 사용 중에만 허용'으로 충분해서 백그라운드 위치(ACCESS_BACKGROUND_LOCATION)는 쓰지 않음.
+         브라우저처럼 웹 화면만 있을 때는 Capacitor 가 웹 화면의 위치 요청을 이 권한으로 물어봄 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 화면이 꺼져 있을 때 위치를 보내는 동안만 잠깐 깨어 있음 (최대 30초), 연결되면 바로 다시 보냄 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 화면이 꺼지거나 잠긴 감지 폰에 부상 질문을 띄우는 전체 화면 알림 (안드로이드 14부터 사용자가 끌 수 있음) -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- 감지 폰 질문 화면에서 '네/아니요/모르겠어요/도와줘'만 기기 안에서 알아듣기 (6단계). 소리는 저장·전송하지 않음 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>

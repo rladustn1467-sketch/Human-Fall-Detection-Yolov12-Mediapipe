@@ -174,21 +174,32 @@ def update_profile(conn, user_id, name, health=None, today=None):
 
     health: None to leave it, or a dict with any of birth / conditions / medications.
     """
+    import medications   # medications 가 accounts 를 쓰므로 함수 안에서 불러옴
     name = clean_name(name)
     values = {}
+    meds = None
     if health:
         if "birth" in health:
             values["birth"] = clean_birth(health["birth"], today)
-        for key in ("conditions", "medications"):
-            if key in health:
-                values[key] = _dump(clean_list(health[key], key))
+        if "conditions" in health:
+            values["conditions"] = _dump(clean_list(health["conditions"], "conditions"))
+        if "medications" in health:
+            # 약은 새 표(medications.py)에 저장. 옛 칸 users.medications 는 더 이상 쓰지 않음
+            meds = medications.clean_items(health["medications"])
+            if meds is None:
+                meds = "unset"
     with db.transaction(conn):
         me = _me(conn, user_id)
-        if values and not me["is_target"]:
+        if (values or meds is not None) and not me["is_target"]:
             raise AccountError(409, "낙상 감지를 켠 뒤 건강 정보를 입력할 수 있어요.")
         conn.execute("UPDATE users SET name = ? WHERE id = ?", (name, user_id))
         for key, value in values.items():
             conn.execute(f"UPDATE users SET {key} = ? WHERE id = ?", (value, user_id))  # key 는 위 고정 목록
+        if meds == "unset":   # '모름'(미입력)으로 되돌림
+            conn.execute("DELETE FROM user_medications WHERE user_id = ?", (user_id,))
+            conn.execute("UPDATE users SET meds_entered_at = NULL WHERE id = ?", (user_id,))
+        elif meds is not None:
+            medications.save_in_transaction(conn, user_id, meds, time.time())
 
 
 def set_pref(conn, user_id, key, value):
@@ -274,12 +285,13 @@ def finish_setup(conn, user_id, info, home, now=None, today=None, doors=None, ke
     Devices are not part of this stage.
     """
     import door_codes   # door_codes 도 이 모듈을 쓰므로 함수 안에서 불러옴
+    import medications
     now = time.time() if now is None else now
     info = info if isinstance(info, dict) else {}
     home = home if isinstance(home, dict) else {}
     birth = clean_birth(info.get("birth"), today)
     conditions = _dump(clean_list(info.get("conditions"), "conditions"))
-    medications = _dump(clean_list(info.get("medications"), "medications"))
+    meds = medications.clean_items(info.get("medications"))   # 약은 새 표에 (None = 미입력)
     mode = home.get("mode")
     if mode not in ("existing", "new"):
         raise AccountError(400, "집 정보를 다시 선택해 주세요.", "home")
@@ -295,8 +307,13 @@ def finish_setup(conn, user_id, info, home, now=None, today=None, doors=None, ke
     with db.transaction(conn):
         me = _my_group(conn, user_id)
         # 순서: 건강 정보 → 집. 집 단계에서 오류가 나도 위 변경까지 함께 취소됨 (db.transaction 의 ROLLBACK)
-        conn.execute("""UPDATE users SET is_target = 1, birth = ?, conditions = ?, medications = ?, onboarded = 1
-                        WHERE id = ?""", (birth, conditions, medications, user_id))
+        conn.execute("""UPDATE users SET is_target = 1, birth = ?, conditions = ?, onboarded = 1
+                        WHERE id = ?""", (birth, conditions, user_id))
+        if meds is None:
+            conn.execute("DELETE FROM user_medications WHERE user_id = ?", (user_id,))
+            conn.execute("UPDATE users SET meds_entered_at = NULL WHERE id = ?", (user_id,))
+        else:
+            medications.save_in_transaction(conn, user_id, meds, now)
         if mode == "existing":
             home_id = _group_home(conn, me, home.get("id"))["id"]
             if checked and _has_admin(conn, home_id) and not is_admin(conn, home_id, user_id):

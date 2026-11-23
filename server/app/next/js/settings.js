@@ -21,6 +21,8 @@
         <div class="card" style="margin-top:16px">
           <button class="row" data-action="settings.profile"><span class="det-dev__ic">${ic('user')}</span><span class="row__main"><span class="row__title">내 프로필</span></span>${ic('chevron-right', 'chev')}</button>
           <button class="row" data-action="settings.notif"><span class="det-dev__ic">${ic('bell')}</span><span class="row__main"><span class="row__title">알림 설정</span></span>${ic('chevron-right', 'chev')}</button>
+          ${FD.Location && FD.Location.enabled() ? `<button class="row" data-action="loc.settings"><span class="det-dev__ic">${ic('location-dot')}</span><span class="row__main"><span class="row__title">가족에게 내 위치 공유</span>
+            <span class="row__sub" style="display:block">${FD.Location.sharingHere() ? '공유 중 · 앱을 열어 둔 동안만' : '꺼짐 · 켜면 공유하는 가족끼리 위치를 봐요'}</span></span>${ic('chevron-right', 'chev')}</button>` : ''}
         </div>
         ${UI.nativeDetector() ? `<div class="card" style="margin-top:16px">
           <button class="row" data-action="settings.detector"><span class="det-dev__ic">${ic('mobile-screen')}</span><span class="row__main"><span class="row__title">이 휴대폰으로 감지하기</span><span class="row__sub" id="self-det-sub" style="display:block">${SELF_SUB}</span></span>${ic('chevron-right', 'chev')}</button>
@@ -84,19 +86,20 @@
           ${LIVE ? field({ id: 'pf-phone', label: '휴대전화 번호', type: 'tel', value: me.phone, hint: '휴대전화 번호는 로그인 아이디라서 지금은 바꿀 수 없어요.' })
             : field({ id: 'pf-phone', label: '휴대전화 번호', type: 'tel', inputmode: 'numeric', value: me.phone, oninput: 'phone-fmt' })}
         </form>
-        ${me.isTarget ? `<p class="group-label" style="margin-top:6px">건강 정보 <small>그룹 가족에게 공유돼요</small></p>
+        ${me.isTarget ? `<p class="group-label" style="margin-top:6px">건강 정보 <small>생년월일·지병은 그룹 가족에게 공유돼요. 복용약은 본인만 봐요</small></p>
           <section class="info-item"><div class="info-item__head"><h3>생년월일</h3></div>${UI.birthInput('pf-birth', me.birth)}</section>
-          ${listBlock('conditions', '지병', UI.SUGGEST_COND, '지병이 없어요')}${listBlock('medications', '복용약', UI.SUGGEST_MED, '복용하는 약이 없어요')}` : `<div class="notice">${ic('circle-info')}<span>낙상 감지를 켜면 생년월일·지병·복용약을 입력할 수 있어요.</span></div>`}
+          ${listBlock('conditions', '지병', UI.SUGGEST_COND, '지병이 없어요')}${listBlock('medications', '복용약', UI.SUGGEST_MED, '복용하는 약이 없어요')}
+          ${FD.Meds.settingsHtml(me)}` : `<div class="notice">${ic('circle-info')}<span>낙상 감지를 켜면 생년월일·지병·복용약을 입력할 수 있어요.</span></div>`}
+        ${FD.Records ? FD.Records.settingsHtml(me) : ''}
         <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="prof.save">저장</button>
       </div>`,
       mount: root => {
         editors = {};
         if (LIVE) { const ph = root.querySelector('#pf-phone'); if (ph) ph.readOnly = true; }   // 번호 변경은 문자 인증 단계에서
         if (!me.isTarget) return;
-        [['conditions', UI.SUGGEST_COND], ['medications', UI.SUGGEST_MED]].forEach(([k, s]) => {
-          const el = root.querySelector('#pt-' + k);
-          editors[k] = UI.tagEditor(el, { value: Array.isArray(me[k]) ? me[k] : [], suggestions: s, placeholder: '직접 입력' });
-        });
+        editors.conditions = UI.tagEditor(root.querySelector('#pt-conditions'), { value: Array.isArray(me.conditions) ? me.conditions : [], suggestions: UI.SUGGEST_COND, placeholder: '직접 입력' });
+        // 복용약: 약 이름 검색 + 직접 입력 (meds.js). "와파린 (Warfarin) — 항응고제 · …" 처럼 이름 먼저
+        editors.medications = FD.Meds.editor(root.querySelector('#pt-medications'), { value: Array.isArray(me.medications) ? me.medications : [] });
       }
     };
   }, { parent: '/settings' });
@@ -118,6 +121,8 @@
         const tags = editors[k] ? editors[k].get() : [];
         patch[k] = none ? [] : (tags.length ? tags : null);
       });
+      // 약을 저장하려면 '약 정보 저장' 동의가 필요 (민감정보). 동의하지 않으면 저장하지 않고 화면에 남음
+      if (!(await FD.Meds.ensureStoreConsent(patch.medications))) { toast('약 정보는 저장 동의 뒤에 저장할 수 있어요'); return; }
     }
     try {
       await UI.busy(el, () => Act.updateProfile(me.id, patch));
