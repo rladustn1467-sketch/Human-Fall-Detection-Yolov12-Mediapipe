@@ -100,7 +100,12 @@ public final class PlatformLocationSource implements LocationSource {
             if (!look.contains(p) && lm.getAllProviders().contains(p)) look.add(p);
         }
         for (String p : look) {
-            Location loc = lm.getLastKnownLocation(p);
+            Location loc;
+            try {
+                loc = lm.getLastKnownLocation(p);
+            } catch (SecurityException e) {
+                continue;   // '대략적 위치'만 허용: GPS 마지막 위치는 건너뜀 (공유를 멈추지 않음)
+            }
             if (loc != null && (best == null || loc.getElapsedRealtimeNanos() > best.getElapsedRealtimeNanos())) best = loc;
         }
         if (best != null && ageMs(best) <= RECENT_MS) {

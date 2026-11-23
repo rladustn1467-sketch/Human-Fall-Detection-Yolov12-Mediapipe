@@ -212,7 +212,9 @@
       try { await UI.busy(el, () => FD.Store.Act.setConsent('share', false)); } catch (e) { UI.showError(e); return; }
       toast('가족에게 알리지 않아요. 지난 사고에서도 보이지 않아요.');
     } else if (await askConsent('share')) toast('사고 때 가족에게 출혈 관련 약 복용 여부를 알려요', 'ok');
-    FD.Router.refresh();
+    // 2026-11-23 점검: 프로필 화면은 저절로 다시 그리지 않아 스위치가 예전 모양으로 남았음 → 이 칸만 다시 그림
+    const box = document.getElementById('med-consents');
+    if (box) box.outerHTML = settingsHtml(FD.Store.Sel.me());
   });
   on('med.store-revoke', async el => {
     const ok = await UI.confirm({ title: '약 정보 저장 동의를 철회할까요?', body: '저장한 약 정보가 지워지고, 가족에게 알리기도 꺼져요.', ok: '철회', cancel: '취소', danger: true });

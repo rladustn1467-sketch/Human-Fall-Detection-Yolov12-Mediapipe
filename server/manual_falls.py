@@ -40,9 +40,10 @@ def add(conn, user_id, body, now=None):
         if kind not in KINDS:
             raise AccountError(400, "넘어졌는지, 넘어질 뻔했는지 골라 주세요.", "kind")
         day = body.get("date")
-        if not isinstance(day, str) or not _DATE.match(day):
+        import followups
+        if not _DATE.match(str(day or "")) or followups.real_date(day) is None:
             raise AccountError(400, "날짜를 확인해 주세요.", "date")
-        today = time.strftime("%Y-%m-%d", time.localtime(now / 1000))
+        today = followups.kst_today(now).isoformat()   # 한국 날짜 기준
         if day > today or day < str(int(today[:4]) - 2) + today[4:]:
             raise AccountError(400, "최근 2년 안의 지난 날짜를 골라 주세요.", "date")
         place = _text(body.get("place"), PLACE_MAX, "place")

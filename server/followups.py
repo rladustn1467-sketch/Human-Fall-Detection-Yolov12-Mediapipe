@@ -47,6 +47,22 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+def kst_today(t):
+    """Korea date (YYYY-MM-DD) of a ms time, whatever the server's own time zone."""
+    return datetime.fromtimestamp(t / 1000, KST).date()
+
+
+def real_date(value):
+    """A real calendar date 'YYYY-MM-DD' (2026-02-31 is not), else None."""
+    from datetime import date
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def daytime(t):
     """Move a time between 22:00 and 08:00 (Korea) to the next 08:00."""
     d = datetime.fromtimestamp(t / 1000, KST)
@@ -123,8 +139,8 @@ def tick(conn, now=None):
 
 def _tick_one(conn, fid, now):
     f = conn.execute("SELECT * FROM incident_followups WHERE id = ?", (fid,)).fetchone()
-    tr = conn.execute("SELECT * FROM incident_tracking WHERE incident_id = ?", (f["incident_id"],)).fetchone()
-    if not f or f["status"] not in ("scheduled", "due") or tr["state"] != "active":
+    tr = conn.execute("SELECT * FROM incident_tracking WHERE incident_id = ?", (f["incident_id"],)).fetchone() if f else None
+    if not f or not tr or f["status"] not in ("scheduled", "due") or tr["state"] != "active":
         return
     inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (f["incident_id"],)).fetchone()
     if now >= f["close_at"]:
@@ -134,10 +150,10 @@ def _tick_one(conn, fid, now):
     if f["status"] == "scheduled":
         conn.execute("UPDATE incident_followups SET status = 'due' WHERE id = ?", (fid,))
         _tell(conn, inc, _subject_or_targets(conn, inc, tr), "followup_due", None, now, f["phase"])
-    if not f["reminded_at"] and now >= f["due_at"] + REMIND_AFTER_MS:
+    if not f["reminded_at"] and now >= daytime(f["due_at"] + REMIND_AFTER_MS):   # 밤이면 아침 8시에 (결정 20)
         conn.execute("UPDATE incident_followups SET reminded_at = ? WHERE id = ?", (now, fid))
         _tell(conn, inc, _subject_or_targets(conn, inc, tr), "followup_reminder", None, now, f["phase"])
-    if not f["family_alerted_at"] and now >= f["due_at"] + FAMILY_AFTER_MS:
+    if not f["family_alerted_at"] and now >= daytime(f["due_at"] + FAMILY_AFTER_MS):
         conn.execute("UPDATE incident_followups SET family_alerted_at = ? WHERE id = ?", (now, fid))
         _tell(conn, inc, _family_of(conn, inc, tr), "followup_missed", tr["subject_id"], now, f["phase"])
 
@@ -242,7 +258,8 @@ def _result(conn, inc, f, tr, a, q):
     subject = tr["subject_id"]
     if a["care"] == "not_yet" and head == "yes" and subject:
         import medications
-        if medications.has_bleeding(conn, subject):
+        # 이 이유는 가족에게도 보이므로, 본인이 '사고 때 출혈 관련 약 알리기'에 동의했을 때만 씀 (동의 없이 약 사실을 드러내지 않음)
+        if medications.consent(conn, subject, "share")["granted"] and medications.has_bleeding(conn, subject):
             reasons.append("head_bleeding_med")
     if f["phase"] in (72, EXTRA) and a["care"] == "not_yet" and any(a.get("cmp_" + s) in ("same", "worse") for s in known):
         reasons.append("not_better")
@@ -277,9 +294,12 @@ def answer(conn, user_id, followup_id, raw, uid, subject_id=None, now=None):
 
 
 def _duplicate(conn, f, uid):
-    if f["status"] == "answered" and conn.execute("SELECT 1 FROM incident_answers WHERE answer_uid = ?", (uid + ":daily",)).fetchone():
-        return {"result": f["result"], "reasons": json.loads(f["reasons"] or "[]"), "duplicate": True}
-    return None
+    row = conn.execute("SELECT incident_id, phase FROM incident_answers WHERE answer_uid = ?", (uid + ":daily",)).fetchone()
+    if not row:
+        return None
+    if (row["incident_id"], row["phase"]) != (f["incident_id"], f["phase"]):
+        raise AccountError(409, "이미 쓴 답 번호예요.")
+    return {"result": f["result"], "reasons": json.loads(f["reasons"] or "[]"), "duplicate": True}
 
 
 def _open_questions(conn, inc, f, tr):
@@ -394,8 +414,11 @@ def _maybe_finish(conn, inc, tr, now):
         reason = "unconfirmed"   # 끝까지 확인 안 된 것이 있으면 회복으로 끝내지 않음
     else:
         a = _answers(conn, inc["id"], last["phase"])
-        recovered = (a.get("pain") == "none" or all(v == "better" for k, v in a.items() if k.startswith("cmp_"))) \
-            and last["result"] == "ok" and a.get("daily") == "yes"
+        cmps = [v for k, v in a.items() if k.startswith("cmp_")]
+        compared = {k[4:] for k in a if k.startswith("cmp_")}
+        # 아픈 곳이 없거나, 아팠던 곳이 모두 좋아졌고 새로 아픈 곳이 없을 때만 회복 (2026-11-23 점검: 비교할 곳이 없는데 아프면 회복 아님)
+        pain_ok = a.get("pain") == "none" or (cmps and all(v == "better" for v in cmps) and set(_pain(a.get("pain"))) <= compared)
+        recovered = pain_ok and last["result"] == "ok" and a.get("daily") == "yes"
         reason = "recovered" if recovered else "symptoms_left"
     _end(conn, inc["id"], reason, None, now)
 
@@ -432,6 +455,13 @@ def _tracking(conn, user_id, incident_id):
     if not tr:
         raise AccountError(404, "추적 확인이 없어요.")
     return me, inc, tr
+
+
+def forget_in_transaction(conn, user_id, now=None):
+    """그룹을 나가거나 내보내질 때: 그 사람의 진행 중인 추적을 '확인 안 됨'으로 끝냄 (남은 확인 알림이 가족에게 가지 않게)."""
+    now = now_ms() if now is None else now
+    for r in conn.execute("SELECT incident_id FROM incident_tracking WHERE subject_id = ? AND state = 'active'", (user_id,)).fetchall():
+        _end(conn, r["incident_id"], "unconfirmed", None, now)
 
 
 def end(conn, user_id, incident_id, reason, now=None):

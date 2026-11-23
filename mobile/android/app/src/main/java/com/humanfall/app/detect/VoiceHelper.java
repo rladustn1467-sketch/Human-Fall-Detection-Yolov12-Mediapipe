@@ -54,15 +54,23 @@ final class VoiceHelper {
         this.activity = activity;
         Log.i(TAG, "마이크 " + (micAllowed(activity) ? "허용" : "허용 안 됨") + ", 기기 안 인식 " + (onDevice(activity) ? "가능" : "불가 (읽어 주기만)"));
         tts = new TextToSpeech(activity, status -> {
-            if (status != TextToSpeech.SUCCESS) {
-                Log.w(TAG, "읽어 주기 엔진을 쓸 수 없음");
+            TextToSpeech engine = tts;
+            if (status != TextToSpeech.SUCCESS || engine == null) {
+                // 2026-11-23 점검: 읽어 주기 엔진이 없어도 듣기는 되게 (전에는 기다리기만 하고 듣지 않았음)
+                Log.w(TAG, "읽어 주기 엔진을 쓸 수 없음 (듣기만)");
+                activity.runOnUiThread(() -> {
+                    ttsInitDone = true;
+                    String[] p = pending;
+                    pending = null;
+                    if (p != null) speak(p[0], p[1]);
+                });
                 return;
             }
-            int r = tts.setLanguage(Locale.KOREAN);
+            int r = engine.setLanguage(Locale.KOREAN);
             ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
             ttsInitDone = true;
             Log.i(TAG, "읽어 주기 한국어 " + (ttsReady ? "사용 가능" : "없음 (소리 없이 버튼만)"));
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String id) {
                 }
@@ -114,10 +122,12 @@ final class VoiceHelper {
         if (text == null) return null;
         String t = text.replace(" ", "");
         if (t.isEmpty()) return null;
+        // '도움 필요 없어요'는 아니요 (도움 요청으로 듣지 않음)
+        if (t.contains("필요없") || t.contains("필요하지않") || t.contains("안필요")) return "no";
         if (t.contains("도와") || t.contains("살려") || t.contains("도움")) return "help";
         if (t.contains("몰라") || t.contains("모르") || t.contains("글쎄")) return "unknown";
         // '아니'가 어디 있든 아니요 ('어 아니요'를 네로 듣지 않게). '어'는 '어지러워요'와 헷갈려 네로 보지 않음
-        if (t.contains("아니") || t.contains("아뇨") || t.startsWith("안") || t.equals("노")) return "no";
+        if (t.contains("아니") || t.contains("아뇨") || t.startsWith("안") || t.equals("노") || t.contains("없어")) return "no";
         if (t.startsWith("네") || t.startsWith("예") || t.startsWith("응") || t.startsWith("그래") || t.startsWith("맞아")) return "yes";
         return null;
     }
@@ -148,7 +158,7 @@ final class VoiceHelper {
             pending = new String[]{text, id};   // 준비되면 읽고, 그 뒤에 들음
             return;
         }
-        if (ttsReady) {
+        if (ttsReady && tts != null) {
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
         } else {
             afterSpeech();

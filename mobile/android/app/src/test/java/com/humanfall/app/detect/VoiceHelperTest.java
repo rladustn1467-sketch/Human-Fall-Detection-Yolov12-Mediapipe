@@ -14,7 +14,7 @@ public class VoiceHelperTest {
 
     @Test
     public void no() {
-        for (String s : new String[]{"아니요", "아니", "아뇨", "안 아파요", "어 아니요", "네 아니요"}) assertEquals(s, "no", VoiceHelper.parse(s));
+        for (String s : new String[]{"아니요", "아니", "아뇨", "안 아파요", "어 아니요", "네 아니요", "없어요", "도움 필요 없어요"}) assertEquals(s, "no", VoiceHelper.parse(s));
     }
 
     @Test

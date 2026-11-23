@@ -395,6 +395,8 @@ def _leave(conn, user_id, group_id):
     medications.forget_in_transaction(conn, user_id)
     import care   # 진료 기록 (care.py)
     care.forget_in_transaction(conn, user_id)
+    import followups   # 그 사람의 진행 중인 낙상 뒤 확인을 끝냄 (5단계)
+    followups.forget_in_transaction(conn, user_id)
     import manual_falls   # 직접 추가한 낙상 (7단계)
     manual_falls.forget_in_transaction(conn, user_id)
     import prevention   # 예방 탭 점검·운동 기록 (8단계)

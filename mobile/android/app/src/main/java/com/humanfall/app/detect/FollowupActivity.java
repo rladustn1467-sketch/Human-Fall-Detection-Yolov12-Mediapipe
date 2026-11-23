@@ -288,6 +288,13 @@ public class FollowupActivity extends Activity {
         }
     }
 
+    /** 받침이 있으면 '이', 없으면 '가' (팔이, 머리가) */
+    static String iGa(String word) {
+        if (word == null || word.isEmpty()) return "가";
+        char c = word.charAt(word.length() - 1);
+        return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 != 0 ? "이" : "가";
+    }
+
     private void back() {
         if (step > 0) {
             Button b = big("← 이전", false);
@@ -395,7 +402,7 @@ public class FollowupActivity extends Activity {
                     String level = st.endsWith(":much") ? "많이" : "조금";
                     String siteKey = site.split(":")[0];
                     question.setText((questions.optString("compareWith").equals("fall") ? "낙상 당시 " : "지난 확인 때 ")
-                            + SITE.get(siteKey) + "가 " + level + " 아프다고 하셨어요. 지금은 어떤가요?");
+                            + SITE.get(siteKey) + iGa(SITE.get(siteKey)) + " " + level + " 아프다고 하셨어요. 지금은 어떤가요?");
                     choices(new String[][]{{"better", "좋아짐"}, {"same", "같음"}, {"worse", "나빠짐"}}, cmp.get(siteKey), v -> {
                         cmp.put(siteKey, v);
                         next();
@@ -447,6 +454,10 @@ public class FollowupActivity extends Activity {
         }
         followupId = st.optLong("followupId");
         questions = st.optJSONObject("questions");
+        if (questions == null) {
+            showEnd("지금 답할 확인이 없어요", "");
+            return;
+        }
         int phase = st.optInt("phase");
         title.setText("낙상 뒤 확인 · " + (phase == 99 ? "한 번 더 확인" : phase + "시간 확인"));
         uid = UUID.randomUUID().toString().replace("-", "");

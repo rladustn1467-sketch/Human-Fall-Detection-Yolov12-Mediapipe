@@ -77,7 +77,8 @@
       ${LIVE ? `<a class="btn btn--119 btn--block" href="tel:119" data-call119="${esc(inc.id)}" style="margin-top:12px">${ic('phone')} 119에 직접 전화</a>` : ''}`;
   }
   function openScript(id) {
-    UI.openSheet({ title: '119에 말할 내용', top: true, html: '', refresh: api => { const inc = Sel.incident(id) || Sel.historyItem(id); if (inc) api.replace(scriptHtml(inc)); },
+    let last = '';   // 내용이 바뀔 때만 다시 그림 (2초마다 다시 그려 읽는 자리를 잃지 않게)
+    UI.openSheet({ title: '119에 말할 내용', top: true, html: '', refresh: api => { const inc = Sel.incident(id) || Sel.historyItem(id); if (!inc) return; const h = scriptHtml(inc).replace(/· [^<]*기준\./, ''); if (h !== last) { last = h; api.replace(scriptHtml(inc)); } },
       onMount: (body, api) => { const inc = Sel.incident(id) || Sel.historyItem(id); api.replace(inc ? scriptHtml(inc) : '<p>사고를 찾을 수 없어요</p>'); } });
   }
   on('rec.script', el => openScript(el.dataset.id));
@@ -99,6 +100,7 @@
     if (!LIVE) return;
     const me = Sel.me(); if (!me) return;
     if (Sel.incidentsFor(me).some(i => !Sel.isTerminal(i)) || overlayOpen()) return;   // 사고 중이거나 사고 화면이 떠 있으면 다음에
+    if (document.querySelector('#sheet-root .sheet-wrap')) return;   // 다른 창(동의 등)이 열려 있으면 다음에 (덮어쓰지 않게)
     const inc = Sel.history().find(i => i.call119Prompt && !asked.has(i.id));   // 서버가 버튼을 누른 본인에게만 true
     if (!inc) return;
     asked.add(inc.id);

@@ -42,6 +42,8 @@
     + '말·행동이 이상하거나, 한쪽 힘이 빠지거나, 걸음이 불안해지면 바로 진료를 받으세요. 1~2주가 지나도 걷기 힘들거나 아픈 곳이 '
     + '낫지 않으면 진료를 받으세요. 넘어진 일은 다음 진료 때 꼭 알려 주세요.';
   const name = id => { const p = Sel.person(id); return p ? p.name : '넘어진 분'; };
+  // 받침이 있으면 '이', 없으면 '가' (팔이, 머리가)
+  const iGa = w => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '이' : '가'; };
   const tracked = () => Sel.history().filter(x => x.tracking);
   const dueCheck = x => (x.tracking && x.tracking.state === 'active' ? x.tracking.checks.find(c => c.status === 'due') : null);
   const nextCheck = x => (x.tracking ? x.tracking.checks.find(c => c.status === 'scheduled') : null);
@@ -80,7 +82,7 @@
     return null;
   }
   function steps(q) {
-    return [q.askWho && 'who', q.askHead && 'head', q.askLongLie && 'longlie', 'red', 'pain', q.compare.length && 'cmp', 'daily', 'care'].filter(Boolean);
+    return [q.askWho && 'who', q.askHead && 'head', q.askLongLie && 'longlie', 'red', 'pain', ...q.compare.map(c => 'cmp:' + c.site), 'daily', 'care'].filter(Boolean);
   }
   function choice(action, opts, cur) {
     return `<div class="fu-choices">${Object.keys(opts).map(k => `<button class="btn btn--lg ${cur === k ? 'btn--primary' : 'btn--ghost'}" data-action="${action}" data-v="${k}">${esc(opts[k])}</button>`).join('')}</div>`;
@@ -96,20 +98,20 @@
     if (st === 'longlie') return `<h2 class="fu-q">넘어진 뒤 혼자 일어나기까지 1시간 넘게 걸렸나요?</h2><p class="fu-hint">의사가 보는 진료용 기록에 쓰여요.</p>${choice('fu.longlie', { yes: '네', no: '아니요', unknown: '모르겠어요' }, d.longLie)}`;
     if (st === 'red') {
       return `<h2 class="fu-q">지금 아래 중 해당하는 것이 있나요?</h2><p class="fu-hint">해당하는 것을 모두 누르고 '다음'을 눌러 주세요. 없으면 '없어요'.</p>
-        <div class="fu-checks">${q.redFlags.map(k => `<button class="fu-check${d.red.has(k) ? ' is-on' : ''}" data-action="fu.red" data-v="${k}" aria-pressed="${d.red.has(k)}">${ic(d.red.has(k) ? 'square-check' : 'square')} ${esc(RED[k] || k)}</button>`).join('')}</div>
+        <div class="fu-checks">${q.redFlags.map(k => `<button class="fu-check${d.red.has(k) ? ' is-on' : ''}" data-action="fu.red" data-v="${k}" aria-pressed="${d.red.has(k)}">${d.red.has(k) ? ic('square-check') : '<i class="fa-regular fa-square" aria-hidden="true"></i>'} ${esc(RED[k] || k)}</button>`).join('')}</div>
         <div class="btn-pair" style="margin-top:12px"><button class="btn btn--ghost btn--lg" data-action="fu.red-none">없어요</button>
           <button class="btn btn--primary btn--lg" data-action="fu.next" ${d.red.size ? '' : 'disabled'}>다음</button></div>`;
     }
     if (st === 'pain') {
       return `<h2 class="fu-q">지금 아픈 곳이 있나요?</h2>
         <div class="fu-pain">${Object.keys(SITE).map(s => `<div class="fu-pain__row"><span>${SITE[s]}</span>${Object.keys(LV).map(l =>
-          `<button class="btn ${d.pain[s] === l ? 'btn--primary' : 'btn--ghost'}" data-action="fu.pain" data-site="${s}" data-lv="${l}">${LV[l]}</button>`).join('')}</div>`).join('')}</div>
+          `<button class="btn ${d.pain[s] === l ? 'btn--primary' : 'btn--ghost'}" data-action="fu.pain" data-site="${s}" data-lv="${l}" aria-pressed="${d.pain[s] === l}" aria-label="${SITE[s]} ${LV[l]}">${LV[l]}</button>`).join('')}</div>`).join('')}</div>
         <div class="btn-pair" style="margin-top:12px"><button class="btn btn--ghost btn--lg" data-action="fu.pain-none">아픈 곳 없어요</button>
-          <button class="btn btn--primary btn--lg" data-action="fu.next" ${Object.keys(d.pain).length ? '' : 'disabled'}>다음</button></div>`;
+          <button class="btn btn--primary btn--lg" data-action="fu.next" ${Object.keys(d.pain).filter(k => k !== 'none').length ? '' : 'disabled'}>다음</button></div>`;
     }
-    if (st === 'cmp') {
-      const todo = q.compare.find(c => !d.cmp[c.site]) || q.compare[q.compare.length - 1];
-      return `<h2 class="fu-q">${q.compareWith === 'fall' ? '낙상 당시' : '지난 확인 때'} ${SITE[todo.site]}가 ${LV[todo.level]} 아프다고 하셨어요. 지금은 어떤가요?</h2>
+    if (st.startsWith('cmp:')) {
+      const todo = q.compare.find(c => c.site === st.slice(4));
+      return `<h2 class="fu-q">${q.compareWith === 'fall' ? '낙상 당시' : '지난 확인 때'} ${SITE[todo.site]}${iGa(SITE[todo.site])} ${LV[todo.level]} 아프다고 하셨어요. 지금은 어떤가요?</h2>
         ${choice('fu.cmp', CMP, d.cmp[todo.site])}<input type="hidden" id="fu-cmp-site" value="${todo.site}">`;
     }
     if (st === 'daily') return `<h2 class="fu-q">걷기·화장실·잠이 평소와 같나요?</h2>${choice('fu.daily', { yes: '네, 평소와 같아요', no: '아니요, 달라요' }, d.daily)}`;
@@ -134,7 +136,7 @@
       ${d.step > 0 ? `<button class="link-btn" style="margin-top:16px" data-action="fu.back">${ic('arrow-left')} 이전</button>` : ''}
       <p class="rec-small" style="margin-top:18px">참고용 확인이에요. 진단이 아니에요. 위급하면 바로 119에 전화하세요.</p></div>`;
   }
-  R.register('/followup/:id', p => checkPage(p.id), { parent: '/' });
+  R.register('/followup/:id', p => checkPage(p.id), { parent: '/', live: true });
   const cur = () => { const m = /^\/followup\/(\d+)/.exec(R.path()); return m ? m[1] : null; };
   const rerender = () => R.go(R.path(), { replace: true });
   function advance(fid) {
@@ -150,18 +152,20 @@
   on('fu.longlie', el => { draft[cur()].longLie = el.dataset.v; advance(cur()); });
   on('fu.red', el => { const s = draft[cur()].red; s.has(el.dataset.v) ? s.delete(el.dataset.v) : s.add(el.dataset.v); rerender(); });
   on('fu.red-none', () => { draft[cur()].red.clear(); advance(cur()); });
-  on('fu.pain', el => { const p = draft[cur()].pain; p[el.dataset.site] === el.dataset.lv ? delete p[el.dataset.site] : (p[el.dataset.site] = el.dataset.lv); rerender(); });
+  on('fu.pain', el => { const p = draft[cur()].pain; delete p.none; p[el.dataset.site] === el.dataset.lv ? delete p[el.dataset.site] : (p[el.dataset.site] = el.dataset.lv); rerender(); });
   on('fu.pain-none', () => { draft[cur()].pain = { none: true }; advance(cur()); });
   on('fu.cmp', el => {
-    const fid = cur(); const d = draft[fid]; const f = find(fid);
+    const fid = cur(); const d = draft[fid];
     d.cmp[document.getElementById('fu-cmp-site').value] = el.dataset.v;
-    if (f.c.questions.compare.some(c => !d.cmp[c.site])) rerender(); else advance(fid);
+    advance(fid);
   });
   on('fu.daily', el => { draft[cur()].daily = el.dataset.v; advance(cur()); });
   on('fu.care', el => { draft[cur()].care = el.dataset.v; advance(cur()); });
 
   async function submit(fid) {
     const d = draft[fid];
+    if (d.sending) return;   // 두 번 눌러도 한 번만 (2026-11-23 점검)
+    d.sending = true;
     const pain = d.pain.none ? 'none' : Object.keys(d.pain).map(s => `${s}:${d.pain[s]}`).join(',');
     const answers = { redFlags: [...d.red], pain, compare: d.cmp, daily: d.daily, care: d.care };
     if (d.head) answers.head = d.head;
@@ -171,7 +175,7 @@
       delete draft[fid];
       rerender();
       if (r && r.result === 'ok') toast('기록했어요', 'ok');
-    } catch (e) { UI.showError(e); }
+    } catch (e) { d.sending = false; UI.showError(e); }
   }
 
   /* ---------- 결과 ---------- */
@@ -224,7 +228,7 @@
     return [red.length ? `위험 신호: ${red.join(', ')}` : '위험 신호 없음', `아픈 곳: ${pain}`, cmp && `비교: ${cmp}`,
       a.head && `머리 부딪힘: ${{ yes: '네', no: '아니요', unknown: '모름' }[a.head]}`,
       a.long_lie && `1시간 넘게 못 일어남: ${{ yes: '네', no: '아니요', unknown: '모름' }[a.long_lie]}`,
-      `평소 생활: ${a.daily === 'yes' ? '같음' : '다름'}`, `진료: ${CARE[a.care] || '-'}`].filter(Boolean).join(' · ');
+      `평소 생활: ${a.daily === 'yes' ? '같음' : a.daily === 'no' ? '다름' : '-'}`, `진료: ${CARE[a.care] || '-'}`].filter(Boolean).join(' · ');
   }
   function historySection(x) {
     if (!LIVE || !x.tracking) return '';

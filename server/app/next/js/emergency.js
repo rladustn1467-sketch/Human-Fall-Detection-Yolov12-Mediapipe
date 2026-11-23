@@ -128,8 +128,8 @@
       choices = `<div class="stack">${Object.keys(PAIN_SITE).map(k => {
         const lv = st.pain[k];
         return `<div class="inj-pain"><span class="inj-pain__site">${PAIN_SITE[k]}</span>
-          <button class="btn btn--lg ${lv === 'little' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="little" aria-pressed="${lv === 'little'}">조금</button>
-          <button class="btn btn--lg ${lv === 'much' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="much" aria-pressed="${lv === 'much'}">많이</button></div>`;
+          <button class="btn btn--lg ${lv === 'little' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="little" aria-pressed="${lv === 'little'}" aria-label="${PAIN_SITE[k]} 조금">조금</button>
+          <button class="btn btn--lg ${lv === 'much' ? 'btn--white-ok' : 'btn--white'}" data-action="inj.pain" data-site="${k}" data-lv="much" aria-pressed="${lv === 'much'}" aria-label="${PAIN_SITE[k]} 많이">많이</button></div>`;
       }).join('')}</div>`;
     } else {
       choices = ['yes', 'no', 'unknown'].map(v => `<button class="btn btn--lg ${cur === v ? 'btn--white-ok' : 'btn--white'} inj-ans" data-action="inj.ans" data-id="${inc.id}" data-item="${item}" data-v="${v}">${ANS[v]}</button>`).join('');
@@ -146,8 +146,11 @@
   }
   async function sendAnswer(id, item, value) {
     const st = qState[id] = qState[id] || {};
+    if (st.sending) return;   // 두 번 눌러 다음 질문에 답이 들어가지 않게 (2026-11-23 점검)
+    st.sending = true;
     let r;
-    try { r = await Act.answerInjury(id, item, value, newUid()); } catch (e) { UI.showError(e); sync(true); return; }
+    try { r = await Act.answerInjury(id, item, value, newUid()); } catch (e) { st.sending = false; UI.showError(e); sync(true); return; }
+    st.sending = false;
     st.back = null;
     if (item === 'pain') st.pain = {};
     if (r && r.red) toast('가족에게 알렸어요. 움직이지 말고 기다리세요.');
@@ -306,12 +309,16 @@
 
     const isHelp = inc.status === 'help';
     const lastHelp = inc.helpTimes[helpN - 1];
-    const body = `<h1 class="ov__title"><small>${isHelp ? `도움 요청 (${helpN}번째)` : '낙상 알림'}</small>${esc(name)}</h1>
+    // 도움 요청이 된 이유: 본인 버튼(횟수) / 감지 폰의 '도와 주세요'·음성 '도와줘' (6단계) / 부상 확인의 위험 답
+    const deviceHelp = (inc.log || []).some(l => String(l.text).includes('감지 폰에서 도움을 요청'));
+    const why = helpN ? `${helpN}번째` : deviceHelp ? '감지 폰' : '부상 확인';
+    const body = `<h1 class="ov__title"><small>${isHelp ? `도움 요청 (${why})` : '낙상 알림'}</small>${esc(name)}</h1>
       ${photo}
       <p class="ov__lead" style="font-weight:700">${isHelp && helpN
         ? `본인이 '도움이 필요해요'라고 응답했어요 (낙상 감지 후 ${UI.secLabel(lastHelp - inc.detectedAt)})`
+        : isHelp && deviceHelp ? '감지 폰에서 도움을 요청했어요. 확인이 필요해요.'
         : isHelp ? '부상 확인에서 위험한 답이 있었어요. 확인이 필요해요.'
-        : inc.selfOkAt ? "본인이 '괜찮아요'라고 응답했어요. 부상 확인 중이에요."
+        : inc.selfOkAt ? `본인이 '괜찮아요'라고 응답했어요.${inc.injury && inc.injury.state === 'asking' ? ' 부상 확인 중이에요.' : ''}`
         : '60초 동안 응답이 없었어요. 확인이 필요해요.'}</p>
       ${isHelp && helpN ? `<div class="ov-help-times" aria-label="요청 시각">${inc.helpTimes.map(t => `<span>${UI.secLabel(t - inc.detectedAt)}</span>`).join('')}</div>` : ''}
       ${inc.autoReportAt ? `<div class="big-count"><p class="big-count__label">자동 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>` : ''}

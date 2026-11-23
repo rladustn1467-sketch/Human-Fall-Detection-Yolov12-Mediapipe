@@ -228,6 +228,11 @@ public class FallQuestionActivity extends Activity {
         if (nm != null) nm.cancel(NOTIFICATION_ID);
         main.removeCallbacks(poll);
         main.post(poll);
+        // 2026-11-23 점검: 화면이 잠깐 가려졌다 돌아오면 지금 질문을 다시 읽고 다시 들음 (전에는 음성이 멈춘 채로 남았음)
+        if (current != null && !finished) {
+            spoken = null;
+            speakQuestion(current);
+        }
     }
 
     @Override
@@ -410,6 +415,8 @@ public class FallQuestionActivity extends Activity {
         buttons.removeAllViews();
         if (red) {
             title.setText("부상 확인 · 가족에게 알렸어요");
+            // 화면은 그대로 두되, 2분 뒤에는 화면 켜 둠을 풀어 잠금 화면 위에서 계속 켜져 있지 않게
+            main.postDelayed(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON), 120_000);
         } else {
             main.postDelayed(this::finishAndLock, CLOSE_AFTER_MS);
         }
@@ -427,6 +434,9 @@ public class FallQuestionActivity extends Activity {
     private void send(String item, String answer) {
         String uid = UUID.randomUUID().toString().replace("-", "");
         synchronized (pending) {
+            for (String[] p : pending) {
+                if (p[0].equals(item)) return;   // 같은 질문에 버튼과 음성이 겹쳐도 한 번만
+            }
             pending.add(new String[]{item, answer, uid, String.valueOf(System.currentTimeMillis())});
         }
         if ("pain".equals(item)) pain.clear();
@@ -439,11 +449,15 @@ public class FallQuestionActivity extends Activity {
             showEnd("확인할 사고가 없어요", "", false);
             return;
         }
-        io.execute(this::flushAndRefresh);
+        if (busy.get()) return;   // 앞의 확인이 끝나지 않았으면 쌓지 않음 (인터넷이 끊겼을 때 요청이 쌓이지 않게)
+        if (!io.isShutdown()) io.execute(this::flushAndRefresh);
     }
+
+    private final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
 
     /** Background: send kept answers in order, then ask the server what to show. */
     private void flushAndRefresh() {
+        busy.set(true);
         try {
             while (true) {
                 String[] p;
@@ -470,11 +484,16 @@ public class FallQuestionActivity extends Activity {
             main.post(() -> {
                 if (!finished) status.setText("인터넷 연결을 기다리는 중이에요. 답은 보관했다가 보내요.");
             });
+        } finally {
+            busy.set(false);
         }
     }
 
     private void show(JSONObject st) {
         if (finished) return;
+        synchronized (pending) {
+            if (!pending.isEmpty()) return;   // 답을 보내는 중에 온 예전 상태로 같은 질문을 다시 그리지 않음 (두 번 답하지 않게)
+        }
         String reason = st.optString("reason", "");
         if (st.has("error")) {
             return;   // 409 등: 다음 확인에서 상태를 다시 받음

@@ -36,7 +36,7 @@ def main():
                 if "printspooler" not in top():
                     break
                 adb("shell", "input", "keyevent", "KEYCODE_BACK")
-                time.sleep(2)
+                wait(lambda: "printspooler" not in top(), 6, 1)   # 닫히는 동안 잠깐 맨 앞에 남으므로 기다린 뒤에 다시 봄
             check("뒤로 가면 앱으로 돌아옴", wait(lambda: PKG in top(), 10, 1), top())
         finally:
             adb("shell", "am", "force-stop", PKG)

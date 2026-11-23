@@ -179,6 +179,7 @@ public class LocationShareService extends Service implements LocationSource.List
 
     @Override
     public void onDestroy() {
+        started = false;   // 2026-11-23 점검: 보내던 중에 멈추면 늦게 온 결과가 알림을 다시 띄우거나 멈춘 실행기에 일을 넣었음
         main.removeCallbacksAndMessages(null);
         if (source != null) source.stop();
         if (netCallback != null) {
@@ -274,7 +275,7 @@ public class LocationShareService extends Service implements LocationSource.List
     // ---- 보내기 ----
 
     private void sendLatest() {
-        if (sending || latest == null || !started) return;
+        if (sending || latest == null || !started || io.isShutdown()) return;
         long age = System.currentTimeMillis() - latestAt;
         if (age > MAX_FIX_AGE_MS) return;   // 너무 오래된 위치는 보내지 않음 (새 위치를 기다림)
         String cookie = ShareState.cookieForShare(this);   // 공유를 켠 로그인일 때만 (주 스레드에서 읽음)

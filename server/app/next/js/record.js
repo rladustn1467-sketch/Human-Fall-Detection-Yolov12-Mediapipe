@@ -19,7 +19,7 @@
   const YEAR = 365 * 86400000;
   const HOUR = 3600000;
   const YN = v => (v === true ? '예' : v === false ? '아니요' : '확인 안 됨');
-  const RESULT = { self: '본인이 괜찮다고 응답', family: '가족이 확인하고 종료', reported: '119 신고', auto_reported: '자동 119 신고' };
+  const RESULT = { self: '본인이 괜찮다고 응답', family: '가족이 확인하고 종료', reported: '앱에서 신고', auto_reported: '앱이 자동 신고' };
   const KIND = { fall: '넘어짐', near_miss: '넘어질 뻔함' };
 
   /* 이 사람의 사고: 추적에서 정해진 사람, 아니면 그 사고의 대상자. 잘못 감지로 끝낸 것은 뺌 */
@@ -27,7 +27,9 @@
     return Sel.history().filter(x => {
       if (x.tracking && x.tracking.endReason === 'not_a_fall') return false;
       if (x.tracking && x.tracking.subjectId) return x.tracking.subjectId === pid;
-      return (x.personIds || []).includes(pid);
+      // 누가 넘어졌는지 모르는 사고는 대상자가 한 명일 때만 그 사람 것으로 셈 (여러 명이면 아무에게도 세지 않음, 2026-11-23 점검)
+      const ids = x.reportedTargetIds && x.reportedTargetIds.length ? x.reportedTargetIds : (x.personIds || []);
+      return ids.length === 1 && ids[0] === pid;
     });
   }
   function longLie(x) {
@@ -51,7 +53,8 @@
     const treat = recent.some(x => treated(x)) ? true : null;
     return { falls, auto: recent.length, manualFalls: mFalls.length, near: mNear.length,
       criteria: [
-        ['지난 12개월 동안 2번 이상 넘어짐', falls >= 2],
+        // 앱이 아는 횟수만 셈: 2번 미만이면 '아니요'가 아니라 '앱 기록상 N번' (모르는 낙상이 있을 수 있음)
+        ['지난 12개월 동안 2번 이상 넘어짐', falls >= 2 ? true : null, falls >= 2 ? '' : `앱 기록상 ${falls}번`],
         ['치료가 필요한 부상 (진료를 받았다는 기록)', treat],
         ['1시간 이상 혼자 일어나지 못함', lieV],
         ['의식을 잃었을 가능성', null, '앱에서 묻지 않음']
@@ -164,6 +167,8 @@
       try { await plugin.print({ title: '진료용 낙상 기록' }); } catch (e) { toast('인쇄 화면을 열지 못했어요'); }
       return;
     }
+    // 예전 버전 앱(인쇄 플러그인 없음)에서는 window.print 가 아무것도 하지 않으므로 안내
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) { toast('앱을 최신 버전으로 바꾸면 PDF로 저장할 수 있어요'); return; }
     window.print();
   });
 

@@ -73,7 +73,8 @@ def _score(kind, answers, me, now):
             raise AccountError(400, "횟수를 확인해 주세요 (0~40).", "count")
         if sex not in ("m", "f", None):
             raise AccountError(400, "성별을 확인해 주세요.", "sex")
-        age = _age(me["birth"], date.fromtimestamp(now / 1000))
+        import followups
+        age = _age(me["birth"], followups.kst_today(now))
         below = chair_below(count, age, sex)
         return {"count": count, "sex": sex, "age": age, "below": below}, count, bool(below)
     if kind == "balance":
@@ -97,11 +98,12 @@ def add_entry(conn, user_id, kind, answers, now=None):
 def log_exercise(conn, user_id, day, program, now=None):
     """'오늘 운동했어요': one row per day and program (pressing again changes nothing)."""
     now = now_ms() if now is None else now
-    if not isinstance(day, str) or not _DATE.match(day):
+    import followups
+    if not _DATE.match(str(day or "")) or followups.real_date(day) is None:
         raise AccountError(400, "날짜를 확인해 주세요.", "day")
     if program not in PROGRAMS:
         raise AccountError(400, "운동 종류를 확인해 주세요.", "program")
-    today = date.fromtimestamp(now / 1000).isoformat()
+    today = followups.kst_today(now).isoformat()   # 한국 날짜 기준
     if day > today or (date.fromisoformat(today) - date.fromisoformat(day)).days > 7:
         raise AccountError(400, "오늘이나 지난 7일 안의 날짜만 기록할 수 있어요.", "day")
     with db.transaction(conn):
@@ -137,7 +139,8 @@ def cheer(conn, user_id, to_id, week, now=None):
 def state_part(conn, user_id, group_id, now=None):
     """{entries: mine only, exercise: the group's last 120 days, cheers: the group's}."""
     now = now_ms() if now is None else now
-    since = date.fromordinal(date.fromtimestamp(now / 1000).toordinal() - 120).isoformat()
+    import followups
+    since = date.fromordinal(followups.kst_today(now).toordinal() - 120).isoformat()
     entries = [{"id": r["id"], "kind": r["kind"], "data": json.loads(r["data"]), "score": r["score"], "flag": bool(r["flag"]), "at": r["at"]}
                for r in conn.execute("SELECT * FROM prevent_entries WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT 60", (user_id,))]
     exercise = [{"id": r["id"], "userId": r["user_id"], "day": r["day"], "program": r["program"]}

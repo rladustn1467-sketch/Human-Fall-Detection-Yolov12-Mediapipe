@@ -200,7 +200,11 @@ def _tick_one(conn, incident_id, now):
             check = injury.check_of(conn, inc["id"])
             if check and check["state"] == "asking":   # '괜찮아요' 뒤 10분 동안 질문을 끝내지 않음 → 미완료로 종료 (결정 14)
                 injury.expire_in_transaction(conn, inc, now)
-                return 1
+                changed += 1
+                # 도움 요청 중이면 닫히지 않으므로 같은 차례에 모의 신고 시간도 봄 (2026-11-23 점검)
+                inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+                if inc["status"] in TERMINAL:
+                    return changed
         if inc["status"] == "checking" and _checker_gone(conn, inc):
             _give_back_to_family(conn, inc, now)
             return 1
@@ -317,8 +321,10 @@ def self_ok(conn, user_id, incident_id, now=None):
         _ended(inc)
         if inc["self_ok_at"] is not None:
             return   # 두 번 누름
-        conn.execute("""UPDATE incidents SET self_ok_at = ?, response = ?, auto_report_at = NULL, updated_at = ?
-                        WHERE id = ?""", (now, _response_for(inc, now), now, inc["id"]))
+        # 도움 요청 중이면 (버튼·위험 답·감지 폰) '괜찮아요'가 모의 신고 시간을 지우지 않음: 위험 신호를 '괜찮음'으로 덮지 않기 위해
+        keep = inc["status"] == "help"
+        conn.execute("""UPDATE incidents SET self_ok_at = ?, response = ?, auto_report_at = CASE WHEN ? THEN auto_report_at END,
+                        updated_at = ? WHERE id = ?""", (now, _response_for(inc, now), int(keep), now, inc["id"]))
         _log(conn, inc["id"], now, "self_ok", me["id"])
         injury.start_in_transaction(conn, inc["id"], now)
         if inc["family_notified_at"]:
@@ -329,6 +335,11 @@ def close_self_in_transaction(conn, inc, user_id, now, action):
     """Close after the injury questions (injury_done) or 10 minutes after '괜찮아요' (injury_incomplete): result 'self'."""
     inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (inc["id"],)).fetchone()
     if inc["status"] in TERMINAL:
+        return
+    # 2026-11-23 점검: 도움을 요청했거나(버튼·위험 답·감지 폰 '도와줘') 가족이 확인 중이면 질문이 끝나도 닫지 않음.
+    # 가족이 처리하거나 모의 신고 시간이 끝날 때까지 그대로 (질문 결과만 기록)
+    if inc["status"] in ("help", "checking"):
+        _log(conn, inc["id"], now, action, user_id)
         return
     by = user_id or conn.execute("SELECT user_id FROM incident_log WHERE incident_id = ? AND action = 'self_ok' ORDER BY id DESC LIMIT 1",
                                  (inc["id"],)).fetchone()
@@ -379,7 +390,9 @@ def self_help(conn, user_id, incident_id, now=None):
             conn.execute("""UPDATE incidents SET status = 'help', family_notified_at = ?, auto_report_at = ?
                             WHERE id = ?""", (now, now + AUTO_REPORT_MS, inc["id"]))
         else:
-            conn.execute("UPDATE incidents SET status = 'help' WHERE id = ?", (inc["id"],))
+            # '괜찮아요'가 시간을 지운 뒤 다시 도움 요청이면 다시 시작 (이미 있으면 처음 시각 그대로)
+            conn.execute("UPDATE incidents SET status = 'help', auto_report_at = COALESCE(auto_report_at, ?) WHERE id = ?",
+                         (now + AUTO_REPORT_MS, inc["id"]))
         conn.execute("UPDATE incidents SET response = ?, updated_at = ? WHERE id = ?",
                      (_response_for(inc, now), now, inc["id"]))
         _log(conn, inc["id"], now, "help", me["id"], n)

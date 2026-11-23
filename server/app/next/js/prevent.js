@@ -163,7 +163,7 @@
   function sheetYesNo(title, rows, intro, save) {
     const UI = FD().UI;
     UI.openSheet({ title, html: `<p class="pv-sub">${intro}</p><ol class="pv-q">${rows.map((r, i) => `<li><p>${r.hint ? `<small class="pv-hint">${esc(r.hint)}</small><br>` : ''}${esc(r.text)}</p>
-        <div class="chip-row" data-group="q${i}"><button type="button" class="chip" data-action="rec.chip" data-v="yes">예</button><button type="button" class="chip" data-action="rec.chip" data-v="no">아니요</button></div></li>`).join('')}</ol>
+        <div class="chip-row" data-group="q${i}"><button type="button" class="chip" data-action="rec.chip" data-v="yes" aria-pressed="false">예</button><button type="button" class="chip" data-action="rec.chip" data-v="no" aria-pressed="false">아니요</button></div></li>`).join('')}</ol>
       <p class="field__error" id="pv-q-err" role="alert" hidden></p>
       <button class="btn btn--primary btn--lg btn--block" data-action="pv.save-q">저장</button>`, onMount: b => {
       b.addEventListener('click', async e => {
@@ -188,7 +188,8 @@
   /* 30초 의자에서 일어서기: 시작을 누르면 30초를 세고, 끝나면 일어선 횟수를 입력 */
   onAction('pv.chair', () => {
     const UI = FD().UI;
-    UI.openSheet({ title: '30초 의자에서 일어서기', html: `
+    clearInterval(timer);
+    UI.openSheet({ title: '30초 의자에서 일어서기', onClose: () => clearInterval(timer), html: `
       <ol class="pv-steps"><li>바퀴 없고 팔걸이 없는 의자를 벽에 붙여 두고 가운데에 앉아요.</li><li>두 팔을 가슴 앞에 엇갈려 모아요.</li>
         <li>'시작'을 누르면 30초 동안 완전히 일어섰다가 앉기를 되풀이해요. 가족은 바로 옆에 서서 횟수를 세요.</li>
         <li>팔을 써야만 일어설 수 있으면 0번으로 적어요. 어지럽거나 아프면 바로 멈춰요.</li></ol>
@@ -223,14 +224,14 @@
   /* 4단계 균형 검사: 단계마다 10초 타이머, 버티면 다음 단계, 못 버티면 그 앞 단계까지 */
   onAction('pv.balance', () => {
     const UI = FD().UI; let stage = 0;
-    const step = api => api.replace(stage >= 4 ? `<p class="pv-result"><b>4단계 모두</b> 10초 동안 버텼어요.</p><button class="btn btn--primary btn--lg btn--block" data-action="pv.bal-save" data-v="4">저장</button>`
+    const step = api => (clearInterval(timer), api.replace(stage >= 4 ? `<p class="pv-result"><b>4단계 모두</b> 10초 동안 버텼어요.</p><button class="btn btn--primary btn--lg btn--block" data-action="pv.bal-save" data-v="4">저장</button>`
       : `<p class="pv-sub">${stage + 1} / 4단계 · 지팡이 없이, 눈을 뜨고. 가족은 바로 옆에서 잡을 준비를 해요.</p>
         <p class="pv-q1"><b>${esc(BAL[stage])}</b></p>
         <div class="pv-timer" id="pv-timer" aria-live="polite">10</div>
         <button class="btn btn--soft btn--block" data-action="pv.timer" data-sec="10">${ic('stopwatch')} 시작 (10초)</button>
         <div class="btn-pair" style="margin-top:10px"><button class="btn btn--primary" data-action="pv.bal-ok">10초 버텼어요</button>
-          <button class="btn btn--ghost" data-action="pv.bal-save" data-v="${stage}">못 버텼어요</button></div>`);
-    UI.openSheet({ title: '균형 검사 (4단계)', html: '', onMount: (b, api) => {
+          <button class="btn btn--ghost" data-action="pv.bal-save" data-v="${stage}">못 버텼어요</button></div>`));
+    UI.openSheet({ title: '균형 검사 (4단계)', html: '', onClose: () => clearInterval(timer), onMount: (b, api) => {
       step(api);
       b.addEventListener('click', async e => {
         const t = e.target.closest('button'); if (!t) return;

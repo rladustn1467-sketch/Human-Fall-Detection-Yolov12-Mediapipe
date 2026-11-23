@@ -83,7 +83,8 @@ def _time(value, inc, field, now, future_days=0):
 def _date(value, field):
     if value is None or value == "":
         return None
-    if not isinstance(value, str) or not _DATE.match(value):
+    import followups
+    if not isinstance(value, str) or not _DATE.match(value) or followups.real_date(value) is None:
         raise AccountError(400, "날짜를 확인해 주세요.", field)
     return value
 
@@ -176,6 +177,11 @@ def update_call(conn, user_id, record_id, body, now=None):
         me, inc, row = _call_row(conn, user_id, record_id)
         if me["id"] not in (row["entered_by"], row["caller_id"]):
             raise AccountError(403, "입력한 사람만 고칠 수 있어요.")
+        # 보낸 칸만 바꾸고 나머지는 그대로 (2026-11-23 점검: 일부만 보내면 나머지가 지워졌음)
+        merged = {"called": row["called"], "calledAt": row["called_at"], "ambulance": row["ambulance"],
+                  "transported": row["transported"], "hospital": row["hospital"], "note": row["note"]}
+        merged.update({k: v for k, v in body.items() if k in merged})
+        body = merged
         called = _choice(body.get("called"), ("yes", "no"), "called")
         f = _call_fields(body, inc, now) if called != "no" else dict.fromkeys(("called_at", "ambulance", "transported", "hospital", "note"))
         conn.execute("""UPDATE incident_call_119 SET called = ?, called_at = ?, ambulance = ?, transported = ?, hospital = ?, note = ?,
