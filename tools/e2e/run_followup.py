@@ -134,8 +134,10 @@ def scenario(a, b, server):
     click(b, "fu.daily", '[data-v="yes"]')
     click(b, "fu.care", '[data-v="not_yet"]', 2000)
     check("위험 신호 → '지금 바로 진료가 필요해요'", "지금 바로 진료가 필요해요" in text(b), text(b)[:300])
-    link = b.ev("(document.querySelector('a[data-call119]')||{}).getAttribute&&document.querySelector('a[data-call119]').getAttribute('href')")
-    check("119 직접 전화 링크 (누르지 않음)", link == "tel:119", link)
+    # 2026-12-03 사용자 결정: 실제 119 전화는 절대 걸리지 않게 (tel: 링크 없음, '모의 119 전화' 버튼)
+    mock = b.ev("(()=>{const x=document.querySelector('[data-call119]');return x?x.tagName+'|'+(x.getAttribute('href')||'')+'|'+x.innerText:''})()") or ""
+    check("모의 119 전화 버튼 (tel: 링크 없음)", mock.startswith("BUTTON||") and "모의 119 전화" in mock
+          and not b.ev("!!document.querySelector('a[href^=\"tel:119\"]')"), mock)
     check("본인에게 알림", wait_for(lambda: "followup_now" in kinds(a), 10))
     c48 = next(c for c in tracking(a, iid)["checks"] if c["phase"] == 48)
     check("가족 폰에서 대신 답함으로 기록", (c48["answeredOn"], c48["result"]) == ("family_phone", "now"), c48)
@@ -152,7 +154,7 @@ def scenario(a, b, server):
     a.do("document.querySelector('#sheet-root [data-action=\"fu.sym\"][data-v=\"vomit\"]').click();await w(300);"
          "document.querySelector('#sheet-root [data-action=\"fu.sym-next\"]').click();await w(500)")
     sheet_txt = a.ev("document.getElementById('sheet-root').innerText") or ""
-    check("위험 증상 → 진료 안내와 119·가족에게 알리기", "지금 바로 진료가 필요해요" in sheet_txt and "119에 직접 전화" in sheet_txt and "가족에게 알리기" in sheet_txt, sheet_txt[:200])
+    check("위험 증상 → 진료 안내와 119·가족에게 알리기", "지금 바로 진료가 필요해요" in sheet_txt and "모의 119 전화" in sheet_txt and "가족에게 알리기" in sheet_txt, sheet_txt[:200])
     time.sleep(2)
     check("고르기만 해서는 가족에게 알리지 않음", "followup_symptom" not in kinds(b))
     a.do("document.querySelector('#sheet-root [data-action=\"fu.sym-notify\"]').click();await w(1200)")

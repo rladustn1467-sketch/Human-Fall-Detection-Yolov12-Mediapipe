@@ -17,10 +17,9 @@
   // 119 신고는 서버에 기록만 하고 실제 119 에는 절대 연락하지 않음 (report_kind 'simulation', 시험으로 고정).
   // 화면에는 늘 '모의 119'라고 씀 (사용자 결정 2026-12-03, 2026-11-04 '표시 안 함'을 대신함)
   const LIVE = FD.MODE === 'live';
-  // 실제 모드: 신고 기록과 별도로 119에 직접 전화 (사용자 결정 2026-10-30). tel: 은 전화 앱을 번호가 입력된
-  // 상태로 열 뿐이고 통화 버튼은 사람이 누름. 앱이 자동으로 연락하는 기능은 없음. 테스트 모드에는 넣지 않음
-  // 누르면 서버에 '119 전화 버튼 누름'만 기록 (통화 여부는 모름, records.js). 옆에 '119에 말할 내용' (소방청 신고 순서)
-  const call119 = (cls, id) => LIVE ? `<a class="btn ${cls}" href="tel:119" data-call119="${esc(id || '')}">${ic('phone')} 119에 직접 전화</a>`
+  // 실제 모드: '모의 119 전화' 버튼. 실제로 전화를 걸지 않음 (tel: 링크 금지, 사용자 결정 2026-12-03 — 2026-10-30 '직접 전화'를 대신함).
+  // 누르면 안내만 보여 주고 서버에 '버튼 누름'만 기록 (records.js). 옆에 '119에 말할 내용' (소방청 신고 순서). 테스트 모드에는 넣지 않음
+  const call119 = (cls, id) => LIVE ? `<button type="button" class="btn ${cls}" data-call119="${esc(id || '')}">${ic('phone')} 모의 119 전화</button>`
     + (id ? `<button class="btn ${cls}" data-action="rec.script" data-id="${esc(id)}">${ic('list-ol')} 119에 말할 내용</button>` : '') : '';
 
   const mem = {};        // 사고별 사용자 화면 상태 { min, help, lvl }

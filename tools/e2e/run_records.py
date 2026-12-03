@@ -82,7 +82,7 @@ def scenario(a, b, c):
     check("신고하는 사람 = 지금 보는 가족", "기록비" in txt)
 
     # 2. 119 전화 버튼: 누름만 기록 (이 시험은 전화 앱을 열지 않게 링크 이동을 막음)
-    b.do(NO_DIAL + "document.querySelector('#sheet-root a[data-call119]').click();await w(1200)")
+    b.do(NO_DIAL + "document.querySelector('#sheet-root [data-call119]').click();await w(1200)")
     inc = incident(b, iid)
     check("119 버튼 누름이 기록됨", len(inc["calls119"]) == 1 and inc["calls119"][0]["prompt"] == "pending", inc["calls119"])
     check("진행 기록에 '통화했는지는 앱이 알 수 없어요'", any("119 전화 버튼을 눌렀어요" in l["text"] for l in inc["log"]))
@@ -114,7 +114,8 @@ def scenario(a, b, c):
     c.do("location.reload()", 2500)   # 다른 사람이 입력한 것: 새로 받은 상태로 (사고 기록 화면은 자동으로 다시 그리지 않음)
     c.do(f"location.hash='#/history/{iid}';await w(1500)")
     page_c = c.text()
-    check("다른 가족도 119 통화 기록을 봄 (모의·실제 표시 없음)", "직접 입력한 119 통화 기록" in page_c and "실제 119" not in page_c and "모의" not in page_c and "한빛병원" in page_c, [k for k in ("직접 입력한 119 통화 기록", "실제 119", "모의", "한빛병원") if k in page_c])
+    # 2026-12-03 사용자 결정: 119 관련 화면은 '모의 119'로 표시 (예전 '모의 표시 없음'을 대신함)
+    check("다른 가족도 119 통화 기록을 봄", "직접 입력한 119 통화 기록" in page_c and "한빛병원" in page_c, [k for k in ("직접 입력한 119 통화 기록", "실제 119", "모의", "한빛병원") if k in page_c])
     b.do(f"location.hash='#/history/{iid}';await w(1500);document.querySelector('[data-action=\"rec.care-add\"]').click();await w(800);"
          "document.querySelector('#sheet-root [data-group=\"place\"] [data-v=\"er\"]').click();"
          "document.querySelector('#sheet-root [data-group=\"tests\"] [data-v=\"ct\"]').click();"

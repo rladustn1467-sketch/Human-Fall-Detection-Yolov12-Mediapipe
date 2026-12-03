@@ -37,7 +37,7 @@ class Call119Test(IncidentTestBase):
         self.assertEqual(len(v["calls119"]), 1)
         c = v["calls119"][0]
         self.assertEqual((c["callerId"], c["pressedAt"], c["prompt"], c["called"]), (self.b, T + 20 * S, "pending", None))
-        self.assertIn("119 전화 버튼을 눌렀어요 (통화했는지는 앱이 알 수 없어요)", " ".join(l["text"] for l in v["log"]))
+        self.assertIn("모의 119 전화 버튼을 눌렀어요 (실제로 전화가 걸리지 않아요)", " ".join(l["text"] for l in v["log"]))   # 2026-12-03 결정
         self.assertFalse(self.view(self.b, iid)["call119Prompt"])   # 사고가 열려 있으면 묻지 않음
 
     def test_prompt_only_to_presser_after_end_and_once(self):

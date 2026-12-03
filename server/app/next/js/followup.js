@@ -182,7 +182,7 @@
   function nowView(x) {
     return `<div class="fu-alert fu-alert--now">${ic('triangle-exclamation')}<div><b>지금 바로 진료가 필요해요</b>
       <p>위험 신호가 있어요. 가족에게 알렸어요. 혼자 움직이지 말고, 위급하면 바로 119에 전화하세요.</p></div></div>
-      <a class="btn btn--119 btn--block btn--lg" href="tel:119" data-call119="${esc(x.id)}" style="margin-top:12px">${ic('phone')} 119에 직접 전화</a>`;
+      <button type="button" class="btn btn--119 btn--block btn--lg" data-call119="${esc(x.id)}" style="margin-top:12px">${ic('phone')} 모의 119 전화</button>`;
   }
   function resultView(f) {
     const { x, c } = f;
@@ -226,7 +226,7 @@
             <p>혼자 움직이지 말고, 가까운 사람에게 도움을 청하세요.</p></div></div>
           ${pickedList('triangle-exclamation', 'is-red', [...picked].map(k => RED[k]).concat(other ? ['그 밖에 아프거나 불편한 곳이 있어요'] : []))}
           <div class="stack" style="margin-top:18px">
-            <a class="btn btn--119 btn--block btn--lg" href="tel:119" data-call119="${esc(id)}">${ic('phone')} 119에 직접 전화</a>
+            <button type="button" class="btn btn--119 btn--block btn--lg" data-call119="${esc(id)}">${ic('phone')} 모의 119 전화</button>
             ${notifyBtn()}</div>
           <button class="link-btn fu-sym__again" data-action="fu.sym-back">${ic('arrow-left')} 증상 다시 고르기</button>`;
       }
@@ -235,7 +235,7 @@
             <p>증상이 심해지거나 위험 증상이 생기면 바로 119에 전화하세요.</p></div></div>
           ${pickedList('circle-exclamation', 'is-warn', ['그 밖에 아프거나 불편한 곳이 있어요'])}
           <div class="stack" style="margin-top:18px">${notifyBtn()}
-            <a class="btn btn--ghost btn--block" href="tel:119" data-call119="${esc(id)}">${ic('phone')} 119에 전화</a></div>
+            <button type="button" class="btn btn--ghost btn--block" data-call119="${esc(id)}">${ic('phone')} 모의 119 전화</button></div>
           <button class="link-btn fu-sym__again" data-action="fu.sym-back">${ic('arrow-left')} 증상 다시 고르기</button>`;
       }
       return `<div class="notice notice--ok">${ic('circle-check')}<span>고른 증상이 없어요. 증상이 생기면 다시 '증상이 생겼어요'를 눌러 주세요.</span></div>

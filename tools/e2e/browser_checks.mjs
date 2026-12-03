@@ -113,8 +113,10 @@ inc = (await stateOf(a)).incidents.find((i) => i.status === "no_response");
 check("119 신고 기록", (await f.s("POST", `/api/v2/incidents/${inc.id}/report`, { targets: [] }))[0] === 200);
 await browserAs(f, "#/");
 await waitFor(`!!document.querySelector('[data-call119]')`, 9000);
-const link = await ev(`(() => { const x = document.querySelector('[data-call119]'); return x ? x.getAttribute('href') : null })()`);
-check("신고 뒤 119 전화 링크 (href 만 확인)", link === "tel:119", link);
+// 2026-12-03 사용자 결정: 실제 119 전화는 절대 걸리지 않게 ('모의 119 전화' 버튼, tel:119 링크 없음)
+const mock = await ev(`(() => { const x = document.querySelector('[data-call119]'); return x ? x.tagName + '|' + (x.getAttribute('href') || '') + '|' + x.innerText : null })()`);
+check("신고 뒤 '모의 119 전화' 버튼 (tel: 링크 없음)", !!mock && mock.startsWith("BUTTON||") && mock.includes("모의 119 전화")
+  && !(await ev(`!!document.querySelector('a[href^="tel:119"]')`)), mock);
 t = await body();
 // 2026-12-03 사용자 결정: 119 신고 화면은 늘 '모의 119'로 표시 (실제 119 연락은 없음)
 check("신고 화면에 '모의 119' 표시", t.includes("모의 119에 신고됐어요") && t.includes("실제 119에는 연락되지 않았어요"), t.slice(0, 200));
@@ -144,6 +146,10 @@ const terms = await ev(`(async()=>{const b=document.querySelector('[data-action=
 // 2026-12-03 사용자 결정: 약관은 '~습니다'체, 소제목은 문서형
 check("가입 화면에서 약관 보기", terms.includes("저장하는 정보") && terms.includes("의료기기가 아닙니다"), terms.slice(0, 80));
 
+for (const name of ["emergency.js", "followup.js", "records.js", "home.js", "family.js", "onboarding.js", "demo.js"]) {
+  const src = await (await fetch(`${BASE}/app/next/js/${name}`)).text();
+  check(`${name}: 실제 119 전화 링크 없음`, !src.includes("tel:119"));
+}
 for (const name of ["family.js", "onboarding.js"]) {
   const src = await (await fetch(`${BASE}/app/next/js/${name}`)).text();
   check(`${name}: 주소 안내는 '모의 119' 기준`, src.includes("모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요") && !/119 신고가 필요할 때 이 주소가 전달돼요/.test(src));

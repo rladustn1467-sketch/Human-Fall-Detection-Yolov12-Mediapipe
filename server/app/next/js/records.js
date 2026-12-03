@@ -5,7 +5,7 @@
  *   ② 실제 119 통화 기록: 앱의 119 버튼을 누르면 '누름'만 기록. 사고가 끝난 뒤 앱을 처음 열 때 누른 사람에게 한 번
  *      "119에 통화하셨나요?" (통화했음 / 통화 안 함 / 건너뛰기). 그룹 가족 모두 봄 (사용자 결정 2026-11-16)
  *   ③ 진료 기록: 의료진 안내는 입력한 글 그대로. 본인·입력자만 보고, 본인이 '진료 기록 가족과 공유'에 동의하면 가족도 봄
- * 앱은 119 에 전화하거나 문자를 보내지 않음. tel:119 는 전화 앱을 열 뿐이고 통화 버튼은 사람이 누름.
+ * 앱은 119 에 전화하거나 문자를 보내지 않음. '모의 119 전화' 버튼은 안내만 보여 주고 전화를 걸지 않음 (tel: 링크 금지, 2026-12-03).
  * 실제 모드(LIVE)에서만 동작 (테스트 모드에는 119 전화 버튼이 없음).
  * ------------------------------------------------------------------ */
 (function () {
@@ -74,7 +74,7 @@
         ${step(6, '"전화를 끊지 말고 안내를 따르세요"', '<p>119 상담원의 안내를 끝까지 들어요.</p>')}
       </ol>
       <p class="rec-small">앱이 확인한 정보예요 · ${UI.clock(FD.Store.now())} 기준. 확인하지 못한 것은 '확인 안 됨'으로 적었어요.</p>
-      ${LIVE ? `<a class="btn btn--119 btn--block" href="tel:119" data-call119="${esc(inc.id)}" style="margin-top:12px">${ic('phone')} 119에 직접 전화</a>` : ''}`;
+      ${LIVE ? `<button type="button" class="btn btn--119 btn--block" data-call119="${esc(inc.id)}" style="margin-top:12px">${ic('phone')} 모의 119 전화</button>` : ''}`;
   }
   function openScript(id) {
     let last = '';   // 내용이 바뀔 때만 다시 그림 (2초마다 다시 그려 읽는 자리를 잃지 않게)
@@ -83,10 +83,13 @@
   }
   on('rec.script', el => openScript(el.dataset.id));
 
-  /* 119 전화 버튼: 링크는 그대로 전화 앱을 열고, 서버에는 '누름'만 남김 (실패해도 전화는 막지 않음) */
+  /* '모의 119 전화' 버튼: 전화는 절대 걸지 않고 안내만. 실제 모드에서는 서버에 '누름'만 남김 */
   document.addEventListener('click', e => {
-    const a = e.target.closest && e.target.closest('a[data-call119]');
-    if (!a || !LIVE || !a.dataset.call119) return;
+    const a = e.target.closest && e.target.closest('[data-call119]');
+    if (!a) return;
+    e.preventDefault();
+    UI.toast('모의 119 전화예요. 실제로 전화가 걸리지 않아요.');
+    if (!LIVE || !a.dataset.call119) return;
     try { Promise.resolve(Act.call119Pressed(a.dataset.call119)).catch(() => {}); } catch (err) { /* 기록 실패는 무시 */ }
   }, true);
 
