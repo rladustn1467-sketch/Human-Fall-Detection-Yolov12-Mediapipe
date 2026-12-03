@@ -53,16 +53,16 @@ public class FollowupActivity extends Activity {
     // 위험 신호 (질병관리청·서울아산병원·서울대병원 근거, 웹 followup.js 와 같은 문구)
     static final Map<String, String> RED = new LinkedHashMap<>();
     static {
-        RED.put("headache_worse", "머리가 점점 더 아파지나요?");
-        RED.put("vomit", "토한 적이 있나요?");
-        RED.put("nausea", "속이 계속 메슥거리나요?");
-        RED.put("drowsy", "자꾸 잠이 오거나, 깨우기 힘들다는 말을 들었나요?");
-        RED.put("confused", "말이 어눌해지거나 헷갈리거나, 평소와 다르게 행동한다는 말을 들었나요?");
-        RED.put("weak_side", "한쪽 팔이나 다리에 힘이 빠지거나 저린가요?");
-        RED.put("seizure", "몸이 떨리며 경련(발작)이 있었나요?");
-        RED.put("vision", "물체가 두 개로 보이거나, 잘 안 보이거나, 잘 안 들리나요?");
-        RED.put("leg", "다리에 힘을 주고 서기 어렵거나, 한쪽 다리가 짧아 보이거나 바깥으로 돌아가 있나요?");
-        RED.put("urine", "소변 색이 콜라처럼 진한 갈색인가요?");
+        RED.put("headache_worse", "머리가 점점 더 아파요");
+        RED.put("vomit", "토한 적이 있어요");
+        RED.put("nausea", "속이 계속 메슥거려요");
+        RED.put("drowsy", "자꾸 잠이 오거나, 깨우기 힘들다는 말을 들었어요");
+        RED.put("confused", "말이 어눌해지거나 헷갈리거나, 평소와 다르게 행동한다는 말을 들었어요");
+        RED.put("weak_side", "한쪽 팔이나 다리에 힘이 빠지거나 저려요");
+        RED.put("seizure", "몸이 떨리며 경련(발작)이 있었어요");
+        RED.put("vision", "물체가 두 개로 보이거나, 잘 안 보이거나, 잘 안 들려요");
+        RED.put("leg", "다리에 힘을 주고 서기 어렵거나, 한쪽 다리가 짧아 보이거나 바깥으로 돌아가 있어요");
+        RED.put("urine", "소변 색이 콜라처럼 진한 갈색이에요");
     }
     static final String[][] SITES = {{"head", "머리"}, {"neck_back", "목·허리"}, {"hip_leg", "엉덩이·다리"}, {"arm", "팔"}};
     static final Map<String, String> SITE = new LinkedHashMap<>();

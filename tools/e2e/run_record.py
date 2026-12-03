@@ -101,7 +101,7 @@ def scenario(a, b, server):
     check("넘어질 뻔함은 따로 셈", "넘어질 뻔함 1번" in page_b)
     check("2번 이상 넘어짐: 예", "지난 12개월 동안 2번 이상 넘어짐\t예" in page_b or "2번 이상 넘어짐\n예" in page_b, page_b[page_b.find("세계"):page_b.find("세계") + 200])
     check("1시간 이상 못 일어남: 예", "1시간 이상 혼자 일어나지 못함\t예" in page_b or "1시간 이상 혼자 일어나지 못함\n예" in page_b)
-    check("가족에게는 본인 진료 기록이 안 보여 '치료' 확인 안 됨", "타박상" not in page_b and ("진료를 받았다는 기록)\t확인 안 됨" in page_b or "진료를 받았다는 기록)\n확인 안 됨" in page_b))
+    check("가족에게는 본인 진료 기록이 안 보여 '치료' 확인 안 됨", "타박상" not in page_b and ("(진료 기록)\t확인 안 됨" in page_b or "(진료 기록)\n확인 안 됨" in page_b))
     check("의식을 잃었을 가능성: 앱에서 묻지 않음", "앱에서 묻지 않음" in page_b)
     check("사고마다 자세 기록과 '1시간' 근거", "감지 폰이 1시간 넘게 누운 자세를 확인" in page_b and "24시간 확인에서 답함" in page_b)
     check("의사에게 물어볼 것", "누웠을 때와 섰을 때 혈압" in page_b and "뼈 건강" in page_b)
@@ -113,7 +113,7 @@ def scenario(a, b, server):
     a.do("const x=document.querySelector('#overlay-root [data-action=\"em.dismiss\"]');if(x){x.click();await w(1000)}")
     a.do(f"location.hash='#/record/{me}';await w(1500)")
     page_a = text(a)
-    check("본인에게는 자기 진료 기록이 보임 → 치료: 예", "타박상" in page_a and ("진료를 받았다는 기록)\t예" in page_a or "진료를 받았다는 기록)\n예" in page_a), page_a[page_a.find("세계"):page_a.find("세계") + 200])
+    check("본인에게는 자기 진료 기록이 보임 → 치료: 예", "타박상" in page_a and ("(진료 기록)\t예" in page_a or "(진료 기록)\n예" in page_a), page_a[page_a.find("세계"):page_a.find("세계") + 200])
     check("본인 화면에도 직접 추가한 기록", "넘어짐 3번" in page_a)
 
     b.do("document.querySelector('[data-action=\"rec.mf-del\"]').click();await w(800);"

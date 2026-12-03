@@ -72,14 +72,31 @@
   const KDCA_NEWS = 'https://www.kdca.go.kr/bbs/kdca/42/214925/artclView.do';
   // 질병관리청 운동 영상 (유튜브, 평택·송탄보건소 채널에 올라온 같은 영상, 2026-11-23 oEmbed로 확인).
   // 썸네일은 유튜브가 주는 그림을 그대로 보여 주고 누르면 원래 영상으로 가요 (영상·그림을 바꾸지 않음, 공공누리 4유형)
+  /* 운동 영상: 공식 기관 유튜브 채널만 (영상 id·채널은 YouTube oEmbed로 확인, 2026-12-03). 링크와 썸네일만 보여 줌.
+     prog: basic(기초군) | general(일반군) | all. cat: VCAT 키 */
+  const VCAT = { all: '전체', strength: '근력', balance: '균형', stretch: '스트레칭', seated: '앉아서', full: '전신' };
   const VIDEOS = [
-    { prog: 'basic', id: 'v_bqrY0hSnk', title: '기초군 운동 (질병관리청)', sub: '운동 전 체력 점검에서 기초군인 분 · 근력·유연성·균형' },
-    { prog: 'general', id: '9eXc8n13uEc', title: '일반군 운동 (질병관리청)', sub: '운동 전 체력 점검에서 일반군인 분' },
+    { prog: 'basic', cat: 'full', id: 'v_bqrY0hSnk', title: '기초군 운동 (질병관리청)', sub: '운동 전 체력 점검에서 기초군인 분 · 근력·유연성·균형', src: '질병관리청' },
+    { prog: 'general', cat: 'full', id: '9eXc8n13uEc', title: '일반군 운동 (질병관리청)', sub: '운동 전 체력 점검에서 일반군인 분', src: '질병관리청' },
+    { prog: 'all', cat: 'full', id: 'pCyT7MWC_H4', title: '노인 낙상예방 운동 모두 따라하기', sub: '균형·근력 운동을 처음부터 끝까지', src: '국민건강보험공단', min: 11 },
+    { prog: 'basic', cat: 'stretch', id: 'q8VS3UaFNd0', title: '슬기로운 낙상예방 운동법', sub: '누워서, 앉아서 하는 10분 운동', src: '국민건강보험공단·대한물리치료사협회', min: 11 },
+    { prog: 'basic', cat: 'seated', id: 'DTU72r3ygDE', title: '힘뇌체조 앉아서 따라하기', sub: '걷기 힘든 분도 의자에 앉아서', src: '국민건강보험공단', min: 13 },
+    { prog: 'all', cat: 'strength', id: 'Im424xQINWw', title: '낙상예방을 위한 근력운동', sub: '다리 힘 기르기', src: '경기도 통합건강증진사업지원단', min: 7 },
+    { prog: 'general', cat: 'strength', id: 'ABAcp563EaY', title: '서서 하는 하체 튼튼 근력운동', sub: '의자를 잡고 서서 해요', src: '강서구보건소', min: 6 },
+    { prog: 'general', cat: 'balance', id: '1rPttw9z-DU', title: '낙상 예방을 위한 균형운동', sub: '재활의학과·노인병내과 교수가 만든 운동', src: '분당서울대학교병원', min: 10 },
+    { prog: 'general', cat: 'full', id: 'wb21cGyMvFM', title: '낙상 예방 운동 프로그램', sub: '근력·균형·유연성 함께', src: '국민체력100 (국민체육진흥공단)', min: 16 },
+    { prog: 'general', cat: 'full', id: 'aS38qAJlrK0', title: '겨울철 낙상 예방 운동 1', sub: '온라인 체력증진교실 2주차', src: '국민체력100 (국민체육진흥공단)', min: 11 },
+    { prog: 'general', cat: 'full', id: 'EI3imZYTFj4', title: '겨울철 낙상 예방 운동 2', sub: '온라인 체력증진교실 3주차', src: '국민체력100 (국민체육진흥공단)', min: 11 },
+    { prog: 'all', cat: 'full', id: 'zu8THeadb2Y', title: '노래와 함께하는 낙상예방체조', sub: '준비운동 뒤 노래에 맞춰 체조', src: '보훈재활체육센터', min: 22 },
   ];
+  const VIDEO_FIRST = 2;   // 예방 탭에 보이는 대표 영상 수 (나머지는 운동 영상 페이지, 2026-12-03 사용자 요청)
   const PROGRAM = { basic: '기초군 운동', general: '일반군 운동', other: '다른 운동' };
   const RULES = ['앉았다가 일어날 때는 천천히 일어나요.', '집 안에서도 미끄럽지 않은 신발이나 양말을 신어요.', '자주 쓰는 물건은 손이 닿는 곳에 둬요.',
     '어지러운 약을 먹고 있다면 의사나 약사와 상의해요.', '시력을 정기적으로 확인해요.'];
   let host = null;
+  let calOpen = false;   // 운동 기록의 이번 달 달력 펼침
+  let warnOpen = false;  // '의사와 상담하세요' 이유 펼침
+  let vidCat = 'all';   // 운동 영상 페이지의 종류
 
   const FD = () => window.FD;
   const live = () => FD().MODE === 'live' && FD().Store.Sel.me();
@@ -95,26 +112,63 @@
   }
   const latest = kind => (FD().Store.state.prevention || { entries: [] }).entries.find(e => e.kind === kind);
 
+  /* 생활 수칙: 아이콘 타일 */
+  const RULE_IC = ['couch', 'shoe-prints', 'hand', 'pills', 'glasses'];
+  const rulesHtml = () => `<section class="pv-rules" aria-labelledby="pv-rules-h"><h2 class="pv-section-title" id="pv-rules-h">생활 수칙</h2>
+    <div class="pv-rules__grid">${RULES.map((t, i) => `<div class="pv-rule"><span class="pv-rule__ic">${ic(RULE_IC[i] || 'circle-check')}</span><p>${esc(t)}</p></div>`).join('')}</div></section>`;
+  const cardHead = (icon, title, meta) => `<div class="pv-card__head"><span class="pv-card__ic">${ic(icon)}</span><div><h2 class="pv-card__title">${title}</h2>${meta ? `<p class="pv-card__meta">${meta}</p>` : ''}</div></div>`;
+
   function staticHtml() {
-    const list = (title, items) => '<p class="group-label" style="margin-top:18px">' + title + '</p><div class="card"><ul class="prevent-list">'
-      + items.map(t => '<li>' + t + '</li>').join('') + '</ul></div>';
-    return '<header class="tab-head"><div><h1 class="page-title">예방</h1></div></header>'
+    return '<header class="tab-head"><div><h1 class="page-title">예방</h1><p class="page-sub">넘어지는 일은 집 안에서 많이 일어나요. 할 수 있는 것부터 하나씩 살펴보세요.</p></div></header>'
       + '<section id="prevent-module" aria-label="예방"><div class="page page--tight">'
-      + '<p class="row__sub">넘어지는 일은 집 안에서 많이 일어나요. 할 수 있는 것부터 하나씩 살펴보세요.</p>'
-      + list('집 안 점검', HOME.slice(0, 5).map(h => h[1] + '.')) + list('생활 수칙', RULES) + '</div></section>';
+      + `<section class="pv-card">${cardHead('house', '집 안 점검', '넘어지기 쉬운 곳부터')}<ul class="pv-checks">${HOME.slice(0, 5).map(h => `<li>${ic('circle-check')}<span>${esc(h[1])}.</span></li>`).join('')}</ul></section>`
+      + rulesHtml() + '</div></section>';
   }
 
   /* 운동 전에 의사와 먼저 상의할 신호: 점검 4점 이상, 의자 일어서기 평균 아래, 일렬 서기 10초 못 버팀, 12개월 2번 이상 넘어짐 */
+  /* 운동 전에 의사와 상담할 이유: 점수가 낮은 결과나 지난 12개월 낙상이 있을 때만 (2026-12-03 사용자 요청: 낙상 1번부터).
+     [제목, 설명] 목록 */
+  /* 맞는 운동(기초군·일반군)이 먼저, 그다음 누구나, 그다음 나머지 (같으면 목록 순서) */
+  function sortedVideos(prog, list) {
+    const rank = v => (!prog ? 0 : v.prog === prog ? 0 : v.prog === 'all' ? 1 : 2);
+    return list.map((v, i) => [v, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  }
+  function videoCard(v, prog) {
+    return `<a class="pv-video" href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener" aria-label="${esc(v.title)} 영상 보기 (${esc(v.src)})">
+        <span class="pv-video__thumb"><img src="https://i.ytimg.com/vi/${v.id}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.classList.add('is-broken')"><i class="pv-video__play">${ic('play')}</i>${v.min ? `<em class="pv-video__len">${v.min}분</em>` : ''}</span>
+        <span class="pv-video__text"><b>${esc(v.title)}</b>${prog && v.prog === prog ? ' <em class="pv-video__tag">추천</em>' : ''}<small class="pv-video__sub">${esc(v.sub)}</small><small class="pv-video__src">${esc(v.src)} · ${VCAT[v.cat]}</small></span></a>`;
+  }
+  /* 예방 탭 카드: 대표 영상만 + 모두 보기 */
+  function videosHtml(prog) {
+    const top = sortedVideos(prog, VIDEOS).slice(0, VIDEO_FIRST);
+    return `<div class="pv-videos">${top.map(v => videoCard(v, prog)).join('')}</div>
+        <button class="btn btn--soft btn--block pv-vmore" data-action="pv.videos" aria-label="운동 영상 ${VIDEOS.length}개 모두 보기">더보기 ${ic('chevron-right')}</button>`;
+  }
+  /* 운동 영상 페이지 (#/prevent/videos): 종류 칩 + 전체 영상 */
+  function videosPage() {
+    const UI = FD().UI;
+    const prog = live() ? suggestedProgram() : null;
+    const cats = Object.keys(VCAT).filter(k => k === 'all' || VIDEOS.some(v => v.cat === k));
+    const list = sortedVideos(prog, VIDEOS.filter(v => vidCat === 'all' || v.cat === vidCat));
+    return `${UI.subHeader('운동 영상')}<div class="page page--tight" id="pv-videos-page">
+      <p class="pv-sub" style="margin-top:4px">${prog ? `몸 기능 확인 결과 <b>${PROGRAM[prog]}</b>이 적합해요.<br>내 몸에 맞는 영상이 먼저 추천돼요.` : '몸 기능 확인을 하면 맞는 운동을 알려 드려요.'}</p>
+      <div class="chip-row pv-vcats" role="group" aria-label="운동 종류">${cats.map(k => `<button class="chip${vidCat === k ? ' is-on' : ''}" data-action="pv.vcat" data-v="${k}" aria-pressed="${vidCat === k}">${VCAT[k]}${k === 'all' ? '' : ` ${VIDEOS.filter(v => v.cat === k).length}`}</button>`).join('')}</div>
+      <div class="pv-videos">${list.map(v => videoCard(v, prog)).join('')}</div>
+      <p class="pv-vnote">${ic('circle-info')} 질병관리청·국민건강보험공단 등 공식 기관의 유튜브 영상이에요. 앱은 링크만 보여 주고 영상을 저장하지 않아요.
+        어지럽거나 아프면 바로 멈추고, 처음에는 가족이 옆에 있을 때 해 보세요.</p>
+    </div>`;
+  }
   function caution(me) {
     const reasons = [];
-    const si = latest('stay_independent'); if (si && si.flag) reasons.push(`나의 점검 ${si.score}점`);
-    const ch = latest('chair_stand'); if (ch && ch.flag) reasons.push('의자에서 일어서기가 나이 평균보다 적음');
-    const ba = latest('balance'); if (ba && ba.flag) reasons.push('일렬로 서서 10초를 버티기 어려움');
+    const si = latest('stay_independent'); if (si && si.flag) reasons.push([`나의 점검 ${si.score}점`, '4점 이상이면 넘어질 위험이 있어요']);
+    const ch = latest('chair_stand'); if (ch && ch.flag) reasons.push([`30초 의자에서 일어서기 ${ch.data.count}번`, '나이 평균보다 적어요']);
+    const ba = latest('balance'); if (ba && ba.flag) reasons.push([`균형 검사 ${ba.data.stage}단계까지`, '일렬로 서서 10초를 버티기 어려워요']);
+    const ol = latest('one_leg'); if (ol && ol.data.level === 'high') reasons.push([`한 발 서기 평균 ${sec(ol.data.avg)}`, '10초가 안 되면 넘어질 위험이 높아요']);
     if (FD().Record) {
       const t = FD().Store.now();
       const n = FD().Record.incidentsOf(me.id).filter(x => t - x.detectedAt <= 365 * 86400000).length
         + (FD().Store.state.manualFalls || []).filter(m => m.subjectId === me.id && m.kind === 'fall' && t - new Date(m.date).getTime() <= 365 * 86400000).length;
-      if (n >= 2) reasons.push(`지난 12개월 ${n}번 넘어짐`);
+      if (n >= 1) reasons.push([`지난 12개월 ${n}번 넘어짐`, '넘어진 적이 있으면 다시 넘어지기 쉬워요']);
     }
     return reasons;
   }
@@ -144,51 +198,101 @@
     const prog = suggestedProgram();
     const family = Sel.people(me.groupId).filter(p => p.id !== me.id);
     const cheersForMe = pv.cheers.filter(c => c.to === me.id && c.week === week).map(c => Sel.person(c.from)).filter(Boolean);
-    const card = (id, title, body) => `<section class="pv-card" id="pv-${id}"><h2 class="pv-card__title">${title}</h2>${body}</section>`;
-    return `<header class="tab-head"><div><h1 class="page-title">예방</h1></div></header>
-      <section id="prevent-module" aria-label="예방"><div class="page page--tight">
-      <p class="row__sub">할 수 있는 것부터 하나씩 해 보세요. 참고용이며 진단이 아니에요.</p>
-      ${warn.length ? `<div class="pv-warn">${ic('user-doctor')}<div><b>운동을 시작하기 전에 의사와 상담하세요</b><p>${warn.map(esc).join(' · ')}</p></div></div>` : ''}
-
-      ${card('exercise', '운동', `${prog ? `<p class="pv-sub">몸 기능 확인 결과로는 <b>${PROGRAM[prog]}</b>이 맞아요 (질병관리청 운동 전 점검 기준).</p>` : '<p class="pv-sub">몸 기능 확인을 하면 맞는 운동을 알려 드려요.</p>'}
-        <div class="pv-videos">${VIDEOS.slice().sort((x, y) => (y.prog === prog) - (x.prog === prog)).map(v => `
-          <a class="pv-video" href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener" aria-label="${esc(v.title)} 영상 보기">
-            <span class="pv-video__thumb"><img src="https://i.ytimg.com/vi/${v.id}/hqdefault.jpg" alt="" loading="lazy" onerror="this.parentNode.classList.add('is-broken')"><i class="pv-video__play">${ic('play')}</i></span>
-            <span class="pv-video__text"><b>${esc(v.title)}</b>${v.prog === prog ? ' <em class="pv-video__tag">추천</em>' : ''}<br><small>${esc(v.sub)}</small></span></a>`).join('')}</div>
-        <p class="pv-src">출처: 질병관리청, 노인 낙상 예방을 위한 운동 프로그램 (공공누리 제4유형). 영상은 유튜브(평택·송탄보건소 채널에 올라온 질병관리청 영상)에서 열려요.
-          <a href="${KDCA_BASIC}" target="_blank" rel="noopener">질병관리청 기초군 안내</a> · <a href="${KDCA_NEWS}" target="_blank" rel="noopener">보도자료</a></p>
-        <p class="pv-goal">이번 주 <b>${thisWeek}</b> / 3일 운동했어요 · 이번 달 ${thisMonthN}일 (지난달 ${lastMonthN}일)</p>
+    const card = (id, icon, title, meta, body) => `<section class="pv-card" id="pv-${id}">${cardHead(icon, title, meta)}${body}</section>`;
+    const measureRow = (icon, title, status, action) => `<div class="pv-row"><span class="pv-row__ic">${ic(icon)}</span><div class="pv-row__main"><b>${title}</b><div class="pv-row__st">${status}</div></div>
+      <button class="btn btn--soft btn--sm" data-action="${action}">시작</button></div>`;
+    const none = '<span class="pv-none">아직 안 했어요</span>';
+    // 운동 기록 (해빗 트래커): 이번 주 7일, 연속 목표 달성 주, 이번 달 달력. 날짜를 누르면 그날 한 운동을 고름
+    const doneDays = days(mine);
+    const dayOf = off => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + off); return d; };
+    const monday = -((new Date(now).getDay() + 6) % 7);
+    const editable = iso => iso <= today && (new Date(today + 'T12:00') - new Date(iso + 'T12:00')) / 86400000 <= 7;
+    const WD = ['월', '화', '수', '목', '금', '토', '일'];
+    const weekHtml = WD.map((w, i) => {
+      const d = dayOf(monday + i); const iso = isoDay(d.getTime());
+      const cls = `${doneDays.has(iso) ? ' is-done' : ''}${iso === today ? ' is-today' : ''}${editable(iso) ? '' : ' is-locked'}`;
+      return `<button class="pv-day${cls}" data-action="pv.day" data-day="${iso}" ${editable(iso) ? '' : 'aria-disabled="true"'} aria-label="${d.getMonth() + 1}월 ${d.getDate()}일 ${w}요일${doneDays.has(iso) ? ' 운동함' : ''}">
+        <span class="pv-day__w">${w}</span><span class="pv-day__c">${doneDays.has(iso) ? ic('check') : d.getDate()}</span></button>`;
+    }).join('');
+    let streak = 0;   // 목표(주 3일)를 채운 주가 몇 주 연속인지 (이번 주는 채웠을 때만 셈)
+    for (let k = thisWeek >= 3 ? 0 : 1; k < 18; k++) {
+      const wk = isoWeek(dayOf(monday - 7 * k).getTime());
+      if (days(mine.filter(x => isoWeek(new Date(x.day + 'T12:00').getTime()) === wk)).size >= 3) streak += 1; else break;
+    }
+    const calHtml = () => {
+      const first = new Date(now); first.setDate(1); first.setHours(12, 0, 0, 0);
+      const lead = (first.getDay() + 6) % 7;
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+      const cells = Array.from({ length: lead }, () => '<span></span>').concat(Array.from({ length: last }, (_, i) => {
+        const iso = `${month}-${pad(i + 1)}`;
+        return `<button class="pv-cal__d${doneDays.has(iso) ? ' is-done' : ''}${iso === today ? ' is-today' : ''}${iso > today ? ' is-future' : ''}" data-action="pv.day" data-day="${iso}" ${editable(iso) ? '' : 'aria-disabled="true"'}>${i + 1}</button>`;
+      }));
+      return `<div class="pv-cal"><p class="pv-cal__t">${first.getMonth() + 1}월</p><div class="pv-cal__grid">${WD.map(w => `<span class="pv-cal__w">${w}</span>`).join('')}${cells.join('')}</div>
+        <p class="pv-cal__note">${ic('circle-info')} 오늘부터 7일 전까지는 날짜를 눌러 기록을 고칠 수 있어요.</p></div>`;
+    };
+    const tracker = `<section class="pv-track" id="pv-track" aria-label="운동 기록">
+        <div class="pv-track__head"><div><p class="pv-track__l">운동 기록</p><p class="pv-track__big">${thisWeek >= 3   // 목표를 넘기면 '4 / 3' 대신 한 날수와 '목표 달성' (2026-12-03 사용자 요청)
+          ? `이번 주 <b>${thisWeek}</b>일 <span class="pv-track__goal">${ic('circle-check')} 목표 3일 달성${thisWeek > 3 ? ` · 목표보다 ${thisWeek - 3}일 더` : ''}</span>`
+          : `이번 주 <b>${thisWeek}</b> / 3일`}</p></div>
+          ${streak ? `<span class="pv-streak">${ic('activity')} ${streak}주 연속 목표 달성</span>` : `<span class="pv-streak is-off">주 3일이 목표예요</span>`}</div>
+        <div class="pv-week">${weekHtml}</div>
         <div class="pv-bar"><b style="width:${Math.min(100, Math.round(thisWeek / 3 * 100))}%"></b></div>
+        <div class="pv-track__sub"><span>이번 달 ${thisMonthN}일 · 지난달 ${lastMonthN}일</span><button class="link-btn" data-action="pv.cal" aria-expanded="${calOpen}">${calOpen ? '달력 접기' : '달력 보기'}</button></div>
+        ${calOpen ? calHtml() : ''}
         ${cheersForMe.length ? `<p class="pv-cheer">${ic('heart')} ${cheersForMe.map(p => esc(p.name)).join(', ')}님이 이번 주 운동을 응원했어요</p>` : ''}
-        <p class="label" style="margin-top:10px">오늘 운동했어요</p>
-        <div class="chip-row">${Object.keys(PROGRAM).map(k => `<button class="chip${mine.some(x => x.day === today && x.program === k) ? ' is-on' : ''}" data-action="pv.done" data-v="${k}">${PROGRAM[k]}</button>`).join('')}</div>`)}
+        <p class="label" style="margin-top:16px">오늘 운동했어요</p>
+        <div class="chip-row">${Object.keys(PROGRAM).map(k => `<button class="chip${mine.some(x => x.day === today && x.program === k) ? ' is-on' : ''}" data-action="pv.done" data-v="${k}">${PROGRAM[k]}</button>`).join('')}</div>
+      </section>`;
+    return `<header class="tab-head"><div><h1 class="page-title">예방</h1><p class="page-sub">할 수 있는 것부터 하나씩 해 보세요. 참고용이며 진단이 아니에요.</p></div></header>
+      <section id="prevent-module" aria-label="예방"><div class="page page--tight">
+      ${tracker}
+      ${warn.length ? `<section class="pv-warn${warnOpen ? ' is-open' : ''}" id="pv-warn">
+        <button class="pv-warn__head" data-action="pv.warn" aria-expanded="${warnOpen}" aria-controls="pv-warn-body">
+          <span class="pv-warn__ic">${ic('user-doctor')}</span><b>운동을 시작하기 전에 의사와 상담하세요</b>${ic(warnOpen ? 'chevron-up' : 'chevron-down')}</button>
+        ${warnOpen ? `<div class="pv-warn__body" id="pv-warn-body">
+          <p class="pv-warn__lead">이런 결과가 있어요</p>
+          <ul class="pv-warn__list">${warn.map(r => `<li><b>${esc(r[0])}</b><span>${esc(r[1])}</span></li>`).join('')}</ul>
+          <p class="pv-warn__foot">이 결과를 보여 드리고 어떤 운동이 안전한지 물어보세요. 진료용 기록을 함께 가져가면 좋아요.</p></div>` : ''}
+      </section>` : ''}
 
-      ${family.length ? card('family', '가족 운동', `<ul class="pv-family">${family.map(p => {
+      ${card('exercise', 'dumbbell', '운동 영상', '질병관리청·건강보험공단 등 공식 기관 영상', `${prog ? `<p class="pv-sub">몸 기능 확인 결과 <b>${PROGRAM[prog]}</b>이 적합해요.<br>내 몸에 맞는 영상이 먼저 추천돼요.</p>` : '<p class="pv-sub">몸 기능 확인을 하면 맞는 운동을 알려 드려요.</p>'}
+        ${videosHtml(prog)}
+`)}
+
+      ${family.length ? card('family', 'users', '가족 운동', '순위는 매기지 않아요 · 운동한 날만 가족이 봐요', `<ul class="pv-family">${family.map(p => {
           const n = days(pv.exercise.filter(x => x.userId === p.id && isoWeek(new Date(x.day + 'T12:00').getTime()) === week)).size;
           const cheered = pv.cheers.some(c => c.to === p.id && c.from === me.id && c.week === week);
-          return `<li><span>${esc(p.name)} · 이번 주 ${n}일</span>${n ? `<button class="btn btn--soft btn--sm" data-action="pv.cheer" data-id="${esc(p.id)}" ${cheered ? 'disabled' : ''}>${cheered ? '응원했어요' : '응원하기'}</button>` : ''}</li>`;
-        }).join('')}</ul><p class="pv-src">순위는 매기지 않아요. 운동한 날만 가족이 봐요.</p>`) : ''}
+          return `<li>${UI.avatar(p, 'sm')}<span class="pv-family__n">${esc(p.name)} · 이번 주 ${n}일</span>${n ? `<button class="btn btn--soft btn--sm" data-action="pv.cheer" data-id="${esc(p.id)}" ${cheered ? 'disabled' : ''}>${cheered ? '응원했어요' : '응원하기'}</button>` : ''}</li>`;
+        }).join('')}</ul>`) : ''}
 
-      ${card('measure', '몸 기능 확인', `<p class="pv-sub">가족이 바로 옆에 있을 때만 해 주세요. 바퀴 없는 튼튼한 의자를 벽에 붙여 두고, 어지럽거나 아프면 바로 멈춰요.</p>
-        <div class="pv-row"><div><b>30초 의자에서 일어서기</b><br>${ch ? `${ch.data.count}번 · ${UI.dateTime(ch.at)}${ch.data.below === true ? ' · <span class="pv-low">나이 평균보다 적어요</span>' : ch.data.below === false ? ' · 나이 평균 이상' : ''}` : '<span class="pv-sub">아직 안 했어요</span>'}</div>
-          <button class="btn btn--soft" data-action="pv.chair">하기</button></div>
-        <div class="pv-row"><div><b>균형 검사 (4단계)</b><br>${ba ? `${ba.data.stage}단계까지 10초 · ${UI.dateTime(ba.at)}${ba.flag ? ' · <span class="pv-low">일렬로 서기가 어려워요</span>' : ''}${ba.data.times ? `<br><small class="pv-sub">${balanceLine(ba.data.times)}</small>` : ''}` : '<span class="pv-sub">아직 안 했어요</span>'}</div>
-          <button class="btn btn--soft" data-action="pv.balance">하기</button></div>
-        <div class="pv-row" id="pv-oneleg"><div><b>한 발 서기 (양발 2번씩)</b><br>${ol ? `평균 ${sec(ol.data.avg)} · ${UI.dateTime(ol.at)} · ${ol.data.level === 'low' ? OL_LEVEL.low : `<span class="pv-low">${OL_LEVEL[ol.data.level]}</span>`}<br><small class="pv-sub">오른발 ${ol.data.right.map(sec).join('·')} / 왼발 ${ol.data.left.map(sec).join('·')}</small>` : '<span class="pv-sub">아직 안 했어요</span>'}</div>
-          <button class="btn btn--soft" data-action="pv.oneleg">하기</button></div>
-        <p class="pv-src">출처: 미국 CDC STEADI 30-Second Chair Stand, 4-Stage Balance Test. 한 발 서기는 질병관리청 '운동 전 체력 점검표'(양발 2번씩 재서 평균, 30초 이상 위험 낮음 · 10~30초 주의 · 10초 미만 위험 높음). 결과는 나만 봐요.</p>`)}
+      ${card('measure', 'heart-pulse', '몸 기능 확인', '몇 달에 한 번 · 미국 CDC·질병관리청 방법 · 결과는 나만 봐요', `<p class="pv-sub">가족이 바로 옆에 있을 때만 해 주세요. 바퀴 없는 튼튼한 의자를 벽에 붙여 두고, 어지럽거나 아프면 바로 멈춰요.</p>
+        <div class="pv-rows">
+        ${measureRow('couch', '30초 의자에서 일어서기', ch ? `${ch.data.count}번 · ${UI.dateTime(ch.at)}${ch.data.below === true ? ' · <span class="pv-low">나이 평균보다 적어요</span>' : ch.data.below === false ? ' · 나이 평균 이상' : ''}` : none, 'pv.chair')}
+        ${measureRow('scale-balanced', '균형 검사 (4단계)', ba ? `${ba.data.stage}단계까지 10초 · ${UI.dateTime(ba.at)}${ba.flag ? ' · <span class="pv-low">일렬로 서기가 어려워요</span>' : ''}${ba.data.times ? `<br><small>${balanceLine(ba.data.times)}</small>` : ''}` : none, 'pv.balance')}
+        <div id="pv-oneleg">${measureRow('person-walking', '한 발 서기 (양발 2번씩)', ol ? `평균 ${sec(ol.data.avg)} · ${UI.dateTime(ol.at)} · ${ol.data.level === 'low' ? OL_LEVEL.low : `<span class="pv-low">${OL_LEVEL[ol.data.level]}</span>`}<br><small>오른발 ${ol.data.right.map(sec).join('·')} / 왼발 ${ol.data.left.map(sec).join('·')}</small>` : none, 'pv.oneleg')}</div>
+        </div>`)}
 
-      ${card('si', '나의 점검 (12문항)', `${si ? `<p class="pv-result${si.flag ? ' is-warn' : ''}"><b>${si.score}점</b> / 14점 · ${UI.dateTime(si.at)}<br>${si.flag ? '4점 이상이에요. 이 결과를 의사와 이야기해 보세요.' : '4점 미만이에요. 그래도 넘어진 적이 있다면 의사에게 말해 주세요.'}</p>
-          ${si.data.answers.some(Boolean) ? `<ul class="pv-tips">${SI.filter((_, i) => si.data.answers[i]).map(x => `<li>${esc(x[2])}</li>`).join('')}</ul>` : ''}` : '<p class="pv-sub">넘어질 위험을 스스로 알아보는 12개 질문이에요. 2분이면 끝나요.</p>'}
-        <button class="btn btn--primary btn--block" data-action="pv.si">${si ? '다시 점검하기' : '점검하기'}</button>
-        <p class="pv-src">출처: 미국 질병통제예방센터(CDC) STEADI 'Stay Independent' (Rubenstein 외, 2011). 이 앱이 우리말로 옮긴 것이며 공식 한국어판이 아니에요. 결과는 나만 봐요.</p>`)}
+      ${card('si', 'clipboard-list', '나의 점검 (12문항)', '1년에 한 번 · 미국 CDC 질문 · 결과는 나만 봐요', `${si ? `<p class="pv-result${si.flag ? ' is-warn' : ''}"><b>${si.score}점</b> / 14점 · ${UI.dateTime(si.at)}<br>${si.flag ? '4점 이상이에요. 이 결과를 의사와 이야기해 보세요.' : '4점 미만이에요. 그래도 넘어진 적이 있다면 의사에게 말해 주세요.'}</p>
+          ${si.data.answers.some(Boolean) ? `<ul class="pv-tips">${SI.filter((_, i) => si.data.answers[i]).map(x => `<li>${esc(x[2])}</li>`).join('')}</ul>` : ''}` : '<p class="pv-sub">넘어질 위험을 스스로 알아보는 12개 질문이에요.</p>'}
+        <button class="btn btn--primary btn--block" data-action="pv.si">${si ? '다시 점검하기' : '점검하기'}</button>`)}
 
-      ${card('home', '집 안 점검 (21문항)', `${home ? `<p class="pv-result">${home.score ? `<b>${home.score}가지</b>를 손보면 좋아요` : '모두 갖춰져 있어요'} · ${UI.dateTime(home.at)}</p>
+      ${card('home', 'house', '집 안 점검 (21문항)', '이사하거나 집을 고쳤을 때 · 질병관리청 점검표', `${home ? `<p class="pv-result">${home.score ? `<b>${home.score}가지</b>를 손보면 좋아요` : '모두 갖춰져 있어요'} · ${UI.dateTime(home.at)}</p>
           ${home.score ? `<ul class="pv-tips">${HOME.filter((_, i) => !home.data.answers[i]).map(h => `<li>${esc(h[0])}: ${esc(h[1])} (손보면 좋아요)</li>`).join('')}</ul>` : ''}` : '<p class="pv-sub">집 안의 넘어지기 쉬운 곳을 확인해요.</p>'}
-        <button class="btn btn--primary btn--block" data-action="pv.home">${home ? '다시 점검하기' : '점검하기'}</button>
-        <p class="pv-src">출처: 질병관리청, 노인 낙상 예방을 위한 실내 환경 점검표(가정용) (공공누리 제1유형).</p>`)}
+        <button class="btn btn--primary btn--block" data-action="pv.home">${home ? '다시 점검하기' : '점검하기'}</button>`)}
 
-      <p class="group-label" style="margin-top:18px">생활 수칙</p><div class="card"><ul class="prevent-list">${RULES.map(t => `<li>${t}</li>`).join('')}</ul></div>
+      ${rulesHtml()}
+
+      <section class="pv-sources" aria-labelledby="pv-src-h"><h2 class="pv-sources__t" id="pv-src-h">${ic('book-open')} 자료 출처</h2>
+        <ul>
+          <li><b>운동</b> 질병관리청, 노인 낙상 예방을 위한 운동 프로그램 (공공누리 제4유형). 영상은 유튜브(평택·송탄보건소 채널에 올라온 질병관리청 영상)에서 열려요.
+            그 밖의 영상은 국민건강보험공단, 국민체력100(국민체육진흥공단 광주체력인증센터), 보훈재활체육센터, 강서구보건소, 경기도 통합건강증진사업지원단,
+            분당서울대학교병원의 공식 유튜브 채널 영상이에요. 앱은 링크만 보여 주고 영상을 저장하지 않아요. 저작권은 각 기관에 있어요.
+            <a href="${KDCA_BASIC}" target="_blank" rel="noopener">질병관리청 기초군 안내</a> · <a href="${KDCA_NEWS}" target="_blank" rel="noopener">보도자료</a></li>
+          <li><b>몸 기능 확인</b> 미국 CDC STEADI 30-Second Chair Stand, 4-Stage Balance Test. 한 발 서기는 질병관리청 운동 전 체력 점검표 (양발 2번씩 재서 평균, 30초 이상 위험 낮음 · 10~30초 주의 · 10초 미만 위험 높음).</li>
+          <li><b>나의 점검</b> 미국 질병통제예방센터(CDC) STEADI Stay Independent (Rubenstein 외, 2011). 이 앱이 우리말로 옮긴 것이며 공식 한국어판이 아니에요.</li>
+          <li><b>집 안 점검</b> 질병관리청, 노인 낙상 예방을 위한 실내 환경 점검표(가정용) (공공누리 제1유형).</li>
+        </ul>
+      </section>
       </div></section>`;
   }
 
@@ -387,6 +491,31 @@
     } });
   });
 
+  onAction('pv.cal', () => { calOpen = !calOpen; again(); });
+  onAction('pv.warn', () => { warnOpen = !warnOpen; again(); });
+  onAction('pv.videos', () => { vidCat = 'all'; FD().Router.go('/prevent/videos'); });
+  onAction('pv.vcat', el => { vidCat = el.dataset.v; FD().Router.go('/prevent/videos'); });
+  /* 날짜를 누르면 그날 한 운동을 고름 (서버: 오늘과 지난 7일만) */
+  onAction('pv.day', el => {
+    const S = FD().Store; const UI = FD().UI; const day = el.dataset.day;
+    const d = new Date(day + 'T12:00');
+    const title = `${d.getMonth() + 1}월 ${d.getDate()}일 (${['일', '월', '화', '수', '목', '금', '토'][d.getDay()]}) 운동`;
+    const body = () => {
+      const logs = (S.state.prevention || { exercise: [] }).exercise.filter(x => x.userId === S.Sel.meId() && x.day === day);
+      return `<p class="pv-sub">이날 한 운동을 눌러 주세요. 다시 누르면 기록이 지워져요.</p>
+        <div class="stack">${Object.keys(PROGRAM).map(k => { const on = logs.some(x => x.program === k);
+          return `<button class="choice${on ? ' choice--on' : ''}" data-action="pv.daylog" data-day="${day}" data-v="${k}"><span class="choice__ic">${ic(on ? 'circle-check' : 'dumbbell')}</span>
+            <span><span class="choice__t">${PROGRAM[k]}</span><span class="choice__s" style="display:block">${on ? '기록했어요' : '눌러서 기록'}</span></span></button>`; }).join('')}</div>
+        <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="sheet.close">완료</button>`;
+    };
+    UI.openSheet({ title, html: body(), refresh: api => api.replace(body()) });
+    onAction('pv.daylog', async b => {
+      const mine = (S.state.prevention || { exercise: [] }).exercise.find(x => x.userId === S.Sel.meId() && x.day === b.dataset.day && x.program === b.dataset.v);
+      try { await UI.busy(b, () => (mine ? S.Act.deleteExercise(mine.id) : S.Act.logExercise(b.dataset.day, b.dataset.v))); } catch (e) { UI.showError(e); return; }
+      UI.refreshSheet(); again();
+    });
+  });
+
   onAction('pv.done', async el => {
     const S = FD().Store; const today = isoDay(S.now());
     const mine = (S.state.prevention || { exercise: [] }).exercise.find(x => x.userId === S.Sel.meId() && x.day === today && x.program === el.dataset.v);
@@ -399,5 +528,5 @@
     FD().UI.toast('응원했어요', 'ok'); again();
   });
 
-  window.FD_PREVENT = { render, destroy() { clearInterval(timer); host = null; }, isoWeek };
+  window.FD_PREVENT = { render, videosPage, destroy() { clearInterval(timer); host = null; }, isoWeek };
 })();

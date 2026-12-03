@@ -116,17 +116,18 @@ await waitFor(`!!document.querySelector('[data-call119]')`, 9000);
 const link = await ev(`(() => { const x = document.querySelector('[data-call119]'); return x ? x.getAttribute('href') : null })()`);
 check("신고 뒤 119 전화 링크 (href 만 확인)", link === "tel:119", link);
 t = await body();
-check("신고 화면에 모의 표시 없음", !/모의|실제 119/.test(t) && t.includes("이미 신고가 접수되어"));
+// 2026-12-03 사용자 결정: 119 신고 화면은 늘 '모의 119'로 표시 (실제 119 연락은 없음)
+check("신고 화면에 '모의 119' 표시", t.includes("모의 119에 신고됐어요") && t.includes("실제 119에는 연락되지 않았어요"), t.slice(0, 200));
 await ev(`document.querySelector('[data-action="em.dismiss"]').click()`);
 await sleep(800);
 await open(BASE + "/app/next/#/history");
 t = await body();
-check("낙상 이력에 모의 표시 없음", !/모의|실제 119/.test(t) && t.includes("신고됨"), t.slice(0, 100));
+check("낙상 이력에 '모의 119' 표시", t.includes("모의 119 신고"), t.slice(0, 100));
 await open(BASE + `/app/next/#/history/${inc.id}`);
 t = await body();
-check("낙상 상세에 모의 표시 없음", !/모의|실제 119/.test(t) && t.includes("119"), t.slice(0, 100));
+check("낙상 상세에 '모의 119' 표시", t.includes("모의 119"), t.slice(0, 100));
 const notifs = (await stateOf(a)).notifs.map((n) => n.text);
-check("다른 가족 알림에 모의 표시 없음", notifs.some((x) => x.includes("119에 신고했어요")) && !notifs.some((x) => /모의|실제 119/.test(x)), notifs.slice(-1));
+check("다른 가족 알림에 '모의 119' 표시", notifs.some((x) => x.includes("모의 119에 신고했어요")), notifs.slice(-1));
 await open(BASE + "/app/next/#/prevent");
 t = await body();
 check("낙상 예방 탭에 내용", t.includes("집 안 점검") && t.includes("생활 수칙"), t.slice(0, 80));
@@ -140,11 +141,12 @@ check("새 비밀번호로 로그인", (await person()("POST", "/api/v2/auth/log
 await cdp("Network.clearBrowserCookies");
 await open(BASE + "/app/next/#/ob/signup");
 const terms = await ev(`(async()=>{const b=document.querySelector('[data-action="terms.open"]');if(!b)return '';b.click();await new Promise(r=>setTimeout(r,800));const s=document.querySelector('.sheet');return s?s.innerText:''})()`);
-check("가입 화면에서 약관 보기", terms.includes("무엇을 저장하나요") && terms.includes("의료기기가 아니에요"), terms.slice(0, 80));
+// 2026-12-03 사용자 결정: 약관은 '~습니다'체, 소제목은 문서형
+check("가입 화면에서 약관 보기", terms.includes("저장하는 정보") && terms.includes("의료기기가 아닙니다"), terms.slice(0, 80));
 
 for (const name of ["family.js", "onboarding.js"]) {
   const src = await (await fetch(`${BASE}/app/next/js/${name}`)).text();
-  check(`${name}: 119 전달 문구 유지 (의도된 문구)`, /구급대(에|에게) 전달돼요/.test(src) && /이 주소가 전달돼요/.test(src));
+  check(`${name}: 주소 안내는 '모의 119' 기준`, src.includes("모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요") && !/119 신고가 필요할 때 이 주소가 전달돼요/.test(src));
 }
 const failed = results.filter((l) => l.startsWith("FAIL")).length;
 console.log(`${results.length - failed} PASS / ${failed} FAIL`);

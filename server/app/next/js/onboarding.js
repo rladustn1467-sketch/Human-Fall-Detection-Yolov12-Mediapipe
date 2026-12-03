@@ -45,12 +45,13 @@
   // 비밀번호 규칙: 8~64자, 영문과 숫자를 모두 포함 (서버도 B단계에서 같은 규칙으로 다시 확인)
   const PW_MIN = 8, PW_MAX = 64;
   const TERMS = [
-    ['어떤 서비스인가요', '휴대폰 카메라로 낙상을 감지해 가족에게 알려요. 모든 낙상을 감지하지는 못하고, 의료기기가 아니에요.'],
-    ['무엇을 저장하나요', '이름, 휴대전화 번호, 암호화한 비밀번호, 집 주소와 현관 정보, 낙상 기록과 알림을 저장해요. 입력하면 생년월일, 지병, 복용약도 저장해요.'],
-    ['건강 정보', '생년월일, 지병, 복용약은 낙상 대응을 위해서만 써요. 생년월일과 지병은 같은 그룹 가족에게 공유돼요. 복용약은 따로 동의를 받아 본인만 보고, 별도로 동의한 경우에만 사고 때 가족에게 출혈 관련 약 복용 여부를 알려요.'],
-    ['영상과 사진', '카메라 영상은 휴대폰 안에서만 쓰여요. 낙상이 감지되면 사람과 배경을 가린 사진만 서버로 보내고, 사고가 끝나고 14일 뒤 지워요.'],
-    ['누가 볼 수 있나요', '같은 가족 그룹만 볼 수 있어요. 현관 비밀번호는 암호화해서 저장하고 가족에게도 보이지 않아요.'],
-    ['탈퇴하면', '내 계정과 건강 정보를 지워요. 가족의 기록에 남은 내 이름은 지워져요.'],
+    // 약관·개인정보 안내는 '~습니다'체 (2026-12-03 사용자 결정). 앱의 다른 안내는 '~요'체
+    ['서비스 내용', '휴대폰 카메라로 낙상을 감지하여 가족에게 알립니다. 모든 낙상을 감지하지는 못하며, 의료기기가 아닙니다.'],
+    ['저장하는 정보', '이름, 휴대전화 번호, 암호화한 비밀번호, 집 주소와 현관 정보, 낙상 기록과 알림을 저장합니다. 입력한 경우 생년월일, 지병, 복용약도 저장합니다.'],
+    ['건강 정보', '생년월일, 지병, 복용약은 낙상 대응을 위해서만 사용합니다. 생년월일과 지병은 같은 그룹의 가족에게 공유됩니다. 복용약은 별도 동의를 받아 본인만 볼 수 있으며, 따로 동의한 경우에만 사고 시 가족에게 출혈 관련 약 복용 여부를 알립니다.'],
+    ['영상과 사진', '카메라 영상은 휴대폰 안에서만 사용합니다. 낙상이 감지되면 사람과 배경을 가린 사진만 서버로 보내며, 사고가 끝나고 14일 후 삭제합니다. 감지 대상자 본인이 허용한 경우에만 허용받은 가족이 카메라 화면을 실시간으로 볼 수 있습니다. 실시간 화면은 저장하지 않으며, 누가 언제 보았는지만 기록하여 대상자에게 보여 줍니다.'],
+    ['열람 범위', '같은 가족 그룹만 볼 수 있습니다. 현관 비밀번호는 암호화하여 저장하며 가족에게도 보이지 않습니다.'],
+    ['탈퇴 시', '내 계정과 건강 정보를 삭제합니다. 가족의 기록에 남은 내 이름도 삭제됩니다.'],
   ];
   const pwRule = pw => {
     if (pw.length < PW_MIN || pw.length > PW_MAX) return `비밀번호는 ${PW_MIN}~${PW_MAX}자로 입력해 주세요.`;
@@ -71,7 +72,7 @@
         ${field({ id: 'su-phone', label: '휴대전화 번호', type: 'tel', inputmode: 'numeric', placeholder: '010-0000-0000', autocomplete: 'tel', oninput: 'phone-fmt' })}
         ${field({ id: 'su-pw', label: '비밀번호', type: 'password', autocomplete: 'new-password', maxlength: PW_MAX, hint: `${PW_MIN}자 이상, 영문과 숫자를 모두 넣어 주세요.` })}
         ${field({ id: 'su-pw2', label: '비밀번호 확인', type: 'password', autocomplete: 'new-password', maxlength: PW_MAX })}
-        <label class="check"><input type="checkbox" id="su-agree"><span>서비스 이용약관과 개인정보 수집·이용에 동의해요.</span></label>
+        <label class="check"><input type="checkbox" id="su-agree"><span>서비스 이용약관과 개인정보 수집·이용에 동의합니다.</span></label>
         <button type="button" class="link-btn" data-action="terms.open">약관 내용 보기</button>
         <p class="field__error" id="su-agree-err" role="alert" hidden></p>
       </form>`,
@@ -557,7 +558,7 @@
       }
       if (manualAddress()) {
         body.innerHTML = `
-          <div class="notice">${ic('location-dot')}<span>119 신고가 필요할 때 이 주소가 전달돼요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+          <div class="notice">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
           <div style="margin-top:18px">
             ${field({ id: 'addr-base', label: '주소', placeholder: '예) 서울 마포구 월드컵로 100 한빛아파트', value: d.addrBase, maxlength: 150, autocomplete: 'street-address' })}
             ${field({ id: 'addr-detail', label: '동·호수', placeholder: '예) 101동 1203호', value: d.addrDetail, maxlength: 40, onenter: 'addr.next' })}
@@ -569,7 +570,7 @@
       }
       const picked = d.addrBase;
       body.innerHTML = `
-        <div class="notice">${ic('location-dot')}<span>119 신고가 필요할 때 이 주소가 전달돼요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+        <div class="notice">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
         <div style="margin-top:18px">
           ${picked ? `<div class="addr-picked">${ic('circle-check')}<span style="flex:1">${esc(picked)}</span><button class="link-btn" data-action="addr.change">변경</button></div>
             ${field({ id: 'addr-detail', label: '동·호수', placeholder: '예) 101동 1203호', value: d.addrDetail, onenter: 'addr.next' })}`
@@ -669,7 +670,7 @@
         ${top(2, 4)}
         <p class="tag tag--primary">${STEP_NAMES[2]} · 3/4</p>
         <h1 class="ob__title" style="margin-top:10px">현관 출입 방식을<br>알려 주세요</h1>
-        <div class="notice notice--lock" style="margin-top:16px">${ic('lock')}<span>낙상 사고 시 119 구급대가 집에 들어갈 수 있도록 현관 출입 방식을 알려 주세요. 비밀번호는 암호화되어 저장되며, 119 신고가 접수될 때만 구급대에게 전달돼요. 비밀번호는 가족에게도 보이지 않아요.</span></div>
+        <div class="notice notice--lock" style="margin-top:16px">${ic('lock')}<span>낙상 사고 때 구급대나 가족이 집에 들어갈 수 있도록 현관 출입 방식을 알려 주세요. 비밀번호는 암호화되어 저장돼요. 모의 119 신고에는 등록했는지만 표시돼요. 비밀번호는 가족에게도 보이지 않아요.</span></div>
         <div style="margin-top:18px">${block('central')}${block('door')}</div>`,
         `<button class="btn btn--primary btn--lg btn--block" data-action="pw.next">다음</button>
          <button class="btn btn--ghost btn--block" data-action="pw.skip">건너뛰기</button>`);
@@ -755,10 +756,10 @@
         ${top(3, 4)}
         <p class="tag tag--primary">${STEP_NAMES[3]} · 4/4</p>
         <h1 class="ob__title" style="margin-top:10px">감지할 카메라를<br>연결해 주세요</h1>
-        <div class="notice" style="margin-top:16px">${ic('eye-slash')}<span>영상은 낙상 판단에만 쓰이고 저장되지 않아요. 낙상이 감지되면 배경과 사람을 가린 이미지만 기록돼요.</span></div>
+        <div class="notice" style="margin-top:16px">${ic('eye-slash')}<span>영상은 낙상 판단에만 쓰이고 저장되지 않아요. 낙상이 감지되면 배경과 사람을 가린 이미지만 기록돼요. 실시간 보기는 감지 대상자가 허용한 가족만 쓸 수 있어요.</span></div>
         <div id="dev-added" style="margin-top:18px">${devAddedHtml(d)}</div>
         <div class="stack" style="margin-top:14px">
-          <button class="choice" data-action="dev.add"><span class="choice__ic">${ic('video')}</span><span><span class="choice__t">홈캠·CCTV 추가</span><span class="choice__s" style="display:block">집에 설치된 카메라를 연결해요.</span></span></button>
+          <button class="choice" data-action="dev.add"><span class="choice__ic">${ic('video')}</span><span><span class="choice__t">홈캠·CCTV·안 쓰는 휴대폰</span><span class="choice__s" style="display:block">집에 설치된 카메라나 감지 전용 휴대폰을 연결해요.</span></span></button>
           <button class="choice ${d.phoneCamera ? 'choice--on' : ''}" data-action="dev.phone"><span class="choice__ic">${ic('mobile-screen')}</span><span><span class="choice__t">내 폰 카메라 사용</span><span class="choice__s" style="display:block">${d.phoneCamera ? '내 폰 카메라로 감지하도록 설정했어요.' : '이 휴대전화의 카메라로 감지해요.'}</span></span></button>
         </div>`,
         `<button class="btn btn--primary btn--lg btn--block" data-action="flow.finish">${(d.devices.length || d.phoneCamera) ? '완료' : '나중에 연결할게요'}</button>`);
@@ -782,7 +783,7 @@
         ${top(3, 4)}
         <p class="tag tag--primary">${STEP_NAMES[3]} · 4/4</p>
         <h1 class="ob__title" style="margin-top:10px">감지할 기기를<br>연결해 주세요</h1>
-        <div class="notice" style="margin-top:16px">${ic('eye-slash')}<span>영상은 낙상 판단에만 쓰이고 저장되지 않아요. 낙상이 감지되면 배경과 사람을 가린 이미지만 기록돼요.</span></div>
+        <div class="notice" style="margin-top:16px">${ic('eye-slash')}<span>영상은 낙상 판단에만 쓰이고 저장되지 않아요. 낙상이 감지되면 배경과 사람을 가린 이미지만 기록돼요. 실시간 보기는 감지 대상자가 허용한 가족만 쓸 수 있어요.</span></div>
         ${devs.length ? `<p class="label" style="margin-top:18px">연결된 기기</p><div>${devs.map(devRow).join('')}</div>` : ''}
         <div class="stack" style="margin-top:14px">${FD.DeviceConnect.choicesHtml(homeId, curFlow())}</div>
         <p class="row__sub" style="margin-top:14px">지금 연결할 기기가 없으면 '나중에 연결할게요'를 눌러 주세요. 홈 화면의 '기기 추가'에서 언제든 연결할 수 있어요.</p>`,
@@ -793,16 +794,22 @@
       return d.devices.map((x, i) => `<div class="dev-added"><i class="fa-solid fa-${UI.DEVICE_ICON[x.type]} ic" aria-hidden="true"></i><span style="flex:1">${esc(UI.DEVICE_TYPE[x.type])} · ${esc(x.location)}<br><small class="muted">연결됨</small></span><button class="icon-btn" data-action="dev.rm" data-i="${i}" aria-label="삭제">${ic('xmark')}</button></div>`).join('');
     }
     on('dev.rm', el => { const d = D(); d.devices.splice(+el.dataset.i, 1); R.go(R.path()); });
-    on('dev.phone', () => {   // 시험 모드만 (실제 모드는 devices.js 의 '이 휴대폰으로 감지하기')
+    on('dev.phone', async () => {   // 시험 모드만 (실제 모드는 devices.js 의 '이 휴대폰으로 감지하기')
       if (LIVE) return;
-      const d = D(); d.phoneCamera = !d.phoneCamera; R.go(R.path());
+      const d = D();
+      if (d.phoneCamera) { d.phoneCamera = false; R.go(R.path()); return; }
+      // 시연: 카메라 권한 → 사람이 잘 보이는지 확인 → 연결 (demo.js)
+      const api = openSheet({ title: '이 휴대폰으로 감지하기', html: '' });
+      const r = await FD.Demo.connect(api, { type: 'self', location: '거실' });
+      if (!r) return;
+      d.phoneCamera = true; closeSheet(); R.go(R.path());
     });
     on('dev.add', () => {
-      if (LIVE) return;   // 실제 모드는 집 화면에서 연결 코드로 (처음 설정 중에는 집이 아직 없음)
+      if (LIVE) return;   // 실제 모드는 devices.js 의 연결 방식 고르기
       deviceSheet({ title: '카메라 추가', onSubmit: async (v, api) => {
-        api.replace(`<div class="empty"><span class="spinner spinner--dark" style="width:30px;height:30px"></span><p style="margin-top:14px;font-weight:700;color:var(--ink)">${esc(UI.DEVICE_TYPE[v.type])} · ${esc(v.location)} 연결하는 중…</p></div>`);
-        await new Promise(r => setTimeout(r, 1100));
-        D().devices.push(v); closeSheet(); R.go(R.path());
+        const r = await FD.Demo.connect(api, { type: v.type, location: v.location });   // 시연: 단계별 연결 화면
+        if (!r) return;
+        D().devices.push({ type: r.type, location: r.location }); closeSheet(); R.go(R.path());
       } });
     });
     on('flow.finish', el => finishFlow(curFlow(), el));

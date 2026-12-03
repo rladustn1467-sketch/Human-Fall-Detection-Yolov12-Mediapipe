@@ -487,7 +487,9 @@
     if (!el || !onMapPage()) return;
     if (!map.leaflet) {
       map.leaflet = L.map(el, { zoomControl: true, attributionControl: true }).setView([36.5, 127.8], 7);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+      // OSM 타일 서버는 Referer 없는 요청을 막음(403 'Access blocked'). 서버의 Referrer-Policy: same-origin 때문에 안 보내지므로
+      // 타일 요청에만 사이트 주소(도메인까지, 경로·# 빼고)를 보냄 (2026-12-03)
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin',
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map.leaflet);
     }
     const shown = people.filter(p => p.lat != null);

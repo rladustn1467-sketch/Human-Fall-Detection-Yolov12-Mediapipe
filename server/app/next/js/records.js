@@ -257,14 +257,15 @@
   function historySections(x) {
     if (!LIVE) return '';
     const me = Sel.me();
-    const reported = x.reportedAt ? `<p class="rec-small">${x.result === 'auto_reported' ? '앱이 자동으로' : `${esc(name(x.reportedBy))}님이 앱에서`} ${UI.hm24(x.reportedAt)}에 신고했어요 (앱의 신고 기록)</p>` : '';
+    const reported = x.reportedAt ? `<p class="rec-small">${x.result === 'auto_reported' ? '앱이 자동으로' : `${esc(name(x.reportedBy))}님이 앱에서`} ${UI.hm24(x.reportedAt)}에 모의 119에 신고했어요 (실제 119에는 연락되지 않았어요)</p>` : '';
     const calls = x.calls119 || [];
     const care = x.care || [];
-    const runs = (x.posture && x.posture.lyingRuns) || [];
+    const ps = Sel.posture(x);
+    const runs = (ps && ps.lyingRuns) || [];
     const runText = r => (r[1] - r[0] < 1000 ? UI.clock(r[0]) : `${UI.clock(r[0])}~${UI.clock(r[1])}`);
-    return `${runs.length ? `<section class="section" id="rec-posture"><div class="section__head"><h2 class="section__title">자세 기록</h2></div>
+    return `${runs.length ? `<section class="section" id="rec-posture"><div class="section__head"><h2 class="section__title">쓰러져 있던 시간</h2></div>
         <div class="card card--pad"><p>누운 자세가 확인된 때: ${runs.map(runText).join(', ')}</p>
-          <p class="rec-small">감지 폰이 확인한 때만 적었어요. 확인하지 못한 시간에도 누워 있었을 수 있어요. 일어났는지는 앱이 판별하지 않아요.</p></div></section>` : ''}
+          <p class="rec-small">${esc((ps.by || ['감지 폰']).join('·'))}이 확인한 때만 적었어요. 확인하지 못한 시간에도 누워 있었을 수 있어요. 일어났는지는 앱이 판별하지 않아요.</p></div></section>` : ''}
       <section class="section" id="rec-119"><div class="section__head"><h2 class="section__title">119 기록</h2></div>
         <div class="card card--pad">
           <button class="btn btn--soft btn--block" data-action="rec.script" data-id="${esc(x.id)}">${ic('list-ol')} 119에 말할 내용 보기</button>

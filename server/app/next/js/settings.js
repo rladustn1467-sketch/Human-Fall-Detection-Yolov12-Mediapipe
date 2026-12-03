@@ -23,6 +23,7 @@
           <button class="row" data-action="settings.notif"><span class="det-dev__ic">${ic('bell')}</span><span class="row__main"><span class="row__title">알림 설정</span></span>${ic('chevron-right', 'chev')}</button>
           ${FD.Location && FD.Location.enabled() ? `<button class="row" data-action="loc.settings"><span class="det-dev__ic">${ic('location-dot')}</span><span class="row__main"><span class="row__title">가족에게 내 위치 공유</span>
             <span class="row__sub" style="display:block">${FD.Location.sharingHere() ? (FD.Location.nativeShare() ? '공유 중' : '공유 중 · 앱을 열어 둔 동안만') : '꺼짐 · 켜면 공유하는 가족끼리 위치를 봐요'}</span></span>${ic('chevron-right', 'chev')}</button>` : ''}
+          ${FD.Demo ? FD.Demo.settingsRow(me) : ''}
         </div>
         ${UI.nativeDetector() ? `<div class="card" style="margin-top:16px">
           <button class="row" data-action="settings.detector"><span class="det-dev__ic">${ic('mobile-screen')}</span><span class="row__main"><span class="row__title">이 휴대폰으로 감지하기</span><span class="row__sub" id="self-det-sub" style="display:block">${SELF_SUB}</span></span>${ic('chevron-right', 'chev')}</button>

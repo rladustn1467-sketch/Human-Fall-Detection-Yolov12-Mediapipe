@@ -73,7 +73,7 @@ class TelegramRouteTest(IncidentTestBase):
         incidents.report(self.conn, self.b, iid, [], now=T + 5 * S)
         (row,) = self.rows()
         self.assertTrue(row["body"].startswith("[개발 시험] [지킴이]"))
-        self.assertIn("모의 신고, 실제 119에는 연락되지 않았어요", row["body"])
+        self.assertIn("모의 119 신고", row["body"]); self.assertIn("실제 119에는 연락되지 않았어요", row["body"])
 
     def test_other_group_is_not_sent_here(self):
         incidents.create(self.conn, self.home_c, "안방", "legacy", now=T)

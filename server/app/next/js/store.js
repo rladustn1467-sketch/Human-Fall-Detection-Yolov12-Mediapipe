@@ -69,7 +69,7 @@
         inc.reportedBy = 'auto';
         inc.reportedAt = inc.autoReportAt;
         inc.reportedTargetIds = targetsOf(st, inc.homeId).map(p => p.id);
-        terminate(st, inc, { status: 'reported', result: 'auto_reported', by: 'auto', at: inc.autoReportAt, text: '아무도 확인하지 않아 자동으로 119에 신고했어요' });
+        terminate(st, inc, { status: 'reported', result: 'auto_reported', by: 'auto', at: inc.autoReportAt, text: '아무도 확인하지 않아 모의 119에 자동으로 신고했어요' });
         changed = true;
       }
     });
@@ -185,6 +185,8 @@
     /* 사고 */
     incident: id => state.incidents.find(i => i.id === id),
     activeIncidents: () => state.incidents.filter(i => !isTerminal(i)),
+    /* 사고 중 자세 (posture.py). by: 확인한 기기 이름들. demo.js가 홈캠·CCTV 몫을 더함 */
+    posture: inc => (inc.posture ? Object.assign({ by: (inc.posture.lyingRuns || []).length ? ['감지 폰'] : [] }, inc.posture) : null),
     isTerminal,
     /* 내가 알림을 받는 대상인가: 'victim' | 'family' | null */
     roleIn(inc, p) {
@@ -504,7 +506,7 @@
         const p = person(st, pid), t = clockNow(st);
         inc.reportedBy = pid; inc.reportedAt = t;
         inc.reportedTargetIds = targetIds && targetIds.length ? targetIds : targetsOf(st, inc.homeId).map(x => x.id);
-        terminate(st, inc, { status: 'reported', result: 'reported', by: pid, at: t, text: `${p.name}님이 119에 신고했어요` });
+        terminate(st, inc, { status: 'reported', result: 'reported', by: pid, at: t, text: `${p.name}님이 모의 119에 신고했어요` });
         return true;
       });
     },

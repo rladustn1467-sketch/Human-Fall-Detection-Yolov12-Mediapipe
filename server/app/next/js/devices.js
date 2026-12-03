@@ -10,8 +10,9 @@
  *   안 쓰는 휴대폰  연결 코드를 보여 주고, 그 휴대폰의 첫 화면(로그인 화면) 아래 '감지용 휴대전화 연결하기'에서 입력
  *   개발용 (서버 FD_DEV_DEVICES=1 일 때만, state.features.devDevices):
  *     PC 감지 프로그램  개발·시험 도구. 연결 코드를 PC 프로그램의 '연결 코드 입력'에 입력
- *     홈캠·CCTV        시연용 화면 흐름만. 서버에 연결하지 않음 (가짜 연결 코드·연결 성공 표시 없음)
- * '연결됐어요'는 서버 상태에 그 기기가 나타났을 때만 보여 줌.
+ *   시연 (demo.js): 홈캠·CCTV는 늘, '이 휴대폰'·'안 쓰는 휴대폰'은 Android 앱 밖(브라우저·시험 모드)에서
+ *     단계별 연결 화면으로 연결한 척만 함 (서버에 연결하지 않음). 실제 모드는 이 브라우저에만 보관, 시험 모드는 예시 데이터에 추가.
+ * 실제 연결 코드의 '연결됐어요'는 서버 상태에 그 기기가 나타났을 때만 보여 줌.
  * ------------------------------------------------------------------ */
 (function () {
   const FD = (window.FD = window.FD || {});
@@ -20,20 +21,20 @@
   const { Sel, Act } = FD.Store;
   const R = FD.Router;
   const LOCS = ['안방', '거실', '현관', '주방', '작은방'];
-  const DEMO = ['homecam', 'cctv'];   // 시연용 (서버에 연결하지 않음)
+  const LIVE = FD.MODE === 'live';
+  // 시연으로 연결하는 방식: 홈캠·CCTV는 늘, 휴대폰은 Android 앱 밖에서 (앱 안에서는 실제로 연결)
+  const isDemoKind = key => key === 'homecam' || key === 'cctv' || ((key === 'self' || key === 'phone') && !UI.nativeDetector());
 
   const devFeatures = () => !!(FD.Store.state && FD.Store.state.features && FD.Store.state.features.devDevices);
 
   /* 고를 수 있는 연결 방식 (지금 이 화면에서 실제로 쓸 수 있는 것만) */
   function kinds() {
     const out = [];
-    if (UI.nativeDetector()) out.push({ key: 'self', icon: 'mobile-screen', t: '이 휴대폰으로 감지하기', s: '지금 쓰는 이 휴대폰을 연결 코드 없이 짧은 확인 뒤 바로 연결해요' });
+    out.push({ key: 'self', icon: 'mobile-screen', t: '이 휴대폰으로 감지하기', s: '지금 쓰는 이 휴대폰을 연결 코드 없이 짧은 확인 뒤 바로 연결해요' });
     out.push({ key: 'phone', icon: 'mobile-retro', t: '안 쓰는 휴대폰', s: '안 쓰는 휴대폰을 집 안에 세워 두고 감지 전용으로 써요' });
-    if (devFeatures()) {
-      out.push({ key: 'homecam', icon: 'video', t: '홈캠', s: '집에 설치된 홈캠을 연결해요' });
-      out.push({ key: 'cctv', icon: 'camera', t: 'CCTV', s: '집에 설치된 CCTV를 연결해요' });
-      out.push({ key: 'pc', icon: 'desktop', t: 'PC 감지 프로그램 (개발용)', s: '시험 서버에서만 보이는 개발·시험 도구예요' });
-    }
+    out.push({ key: 'homecam', icon: 'video', t: '홈캠', s: '집에 설치된 Wi‑Fi 홈캠을 찾아서 연결해요' });
+    out.push({ key: 'cctv', icon: 'camera', t: 'CCTV', s: '녹화기(NVR)에 연결된 CCTV 채널을 골라 연결해요' });
+    if (devFeatures()) out.push({ key: 'pc', icon: 'desktop', t: 'PC 감지 프로그램 (개발용)', s: '시험 서버에서만 보이는 개발·시험 도구예요' });
     return out;
   }
   const kindOf = key => kinds().find(k => k.key === key);
@@ -61,6 +62,7 @@
   function locationSheet(key, homeIds, flow) {
     const me = Sel.me();
     const test = key === 'self' && Self.canTest();   // 연결 전 테스트 화면이 있는 앱
+    const demo = isDemoKind(key);
     const homes = homeIds.map(id => Sel.home(id)).filter(Boolean);
     if (!homes.length) return;
     let hid = homes[0].id;
@@ -74,14 +76,24 @@
       ${self ? `<div class="notice">${ic('circle-info')}<span>${test
         ? '다음 화면에서 배터리 제한을 풀고, 카메라 앞에 사람이 잘 보이는지 한 번 확인한 뒤 연결해요. 감지하는 동안에는 휴대폰을 세워 두고 충전기를 꽂아 두세요.'
         : '감지하는 동안에는 휴대폰을 낙상을 볼 수 있는 곳에 세워 두고 충전기를 꽂아 두세요. 다음 화면에서 카메라 권한을 허용하면 감지를 시작해요.'}</span></div>` : ''}
-      <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="dc.submit">${test ? '다음' : self ? '연결하고 감지 시작' : '연결 코드 받기'}</button>`;
+      <button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-action="dc.submit">${test || (demo && self) || key === 'cctv' ? '다음' : key === 'homecam' ? '홈캠 찾기' : self ? '연결하고 감지 시작' : '연결 코드 받기'}</button>`;
     const api = openSheet({ title: self ? '이 휴대폰으로 감지하기' : `${kindName(key)} 추가`, html: html() });
     on('dc.home', el => { hid = el.dataset.id; api.replace(html()); });
     on('dc.loc', el => { document.getElementById('dc-loc').value = el.dataset.loc; setError('dc-loc', ''); });
     on('dc.submit', async el => {
       const location = val('dc-loc');
       if (!location) { setError('dc-loc', '위치 이름을 입력해 주세요.'); return; }
-      if (DEMO.includes(key)) { api.replace(demoHtml(key, location)); return; }   // 시연용: 서버에 연결하지 않음
+      if (demo) {   // 시연: 단계별 연결 화면 (서버에 연결하지 않음)
+        const r = await FD.Demo.connect(api, { type: key, location });
+        if (!r) return;
+        if (LIVE) FD.Demo.addDevice(Object.assign({ homeId: hid }, r));
+        else if (r.own) Act.phoneCamera(Sel.meId(), true);
+        else Act.addDevice(hid, { type: r.type, location: r.location }, Sel.meId());
+        closeSheet();
+        if (self) Self.finish(flow, 'connected');
+        else UI.toast(`${UI.DEVICE_TYPE[r.type] || '기기'} · ${location} 연결됐어요`, 'ok');
+        return;
+      }
       if (test) { closeSheet(); await Self.testAndConnect(hid, location, flow); return; }
       let p;
       try {
@@ -90,13 +102,6 @@
       if (self) { closeSheet(); await Self.open({ mode: 'self', code: p.code, signedIn: true }); return; }
       codeSheet(hid, p);
     });
-  }
-
-  /* 홈캠·CCTV 시연: 연결 코드 화면과 같은 자리에, 실제로는 연결할 수 없다는 사실만 (가짜 코드·연결 성공 없음) */
-  function demoHtml(key, location) {
-    return `<p class="row__sub" style="text-align:center">${esc(kindName(key))} · ${esc(location)}</p>
-      <div class="notice" style="margin-top:14px">${ic('circle-info')}<span>이 카메라는 아직 앱과 연결할 수 없어요.</span></div>
-      <button class="btn btn--ghost btn--block" style="margin-top:14px" data-action="sheet.close">닫기</button>`;
   }
 
   /* 연결 코드 (10분, 한 번). 기기가 코드를 보내 연결되면 서버 상태에 나타나고, 그때만 '연결됐어요' */

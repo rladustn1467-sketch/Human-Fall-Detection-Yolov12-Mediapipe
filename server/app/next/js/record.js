@@ -19,7 +19,9 @@
   const YEAR = 365 * 86400000;
   const HOUR = 3600000;
   const YN = v => (v === true ? '예' : v === false ? '아니요' : '확인 안 됨');
-  const RESULT = { self: '본인이 괜찮다고 응답', family: '가족이 확인하고 종료', reported: '앱에서 신고', auto_reported: '앱이 자동 신고' };
+  const ynTag = (v, text) => `<span class="rec-yn ${v === true ? 'is-yes' : v === false ? 'is-no' : 'is-unk'}">${esc(text || YN(v))}</span>`;
+  const RESULT_TAG = { self: 'tag--ok', family: 'tag--info', reported: 'tag--stop', auto_reported: 'tag--stop' };
+  const RESULT = { self: '본인이 괜찮다고 응답', family: '가족이 확인하고 종료', reported: '가족이 모의 119 신고', auto_reported: '모의 119 자동 신고' };
   const KIND = { fall: '넘어짐', near_miss: '넘어질 뻔함' };
 
   /* 이 사람의 사고: 추적에서 정해진 사람, 아니면 그 사고의 대상자. 잘못 감지로 끝낸 것은 뺌 */
@@ -33,8 +35,9 @@
     });
   }
   function longLie(x) {
-    const runs = (x.posture && x.posture.lyingRuns) || [];
-    if (runs.some(r => r[1] - r[0] >= HOUR)) return { v: true, how: '감지 폰이 1시간 넘게 누운 자세를 확인' };
+    const ps = Sel.posture(x);
+    const runs = (ps && ps.lyingRuns) || [];
+    if (runs.some(r => r[1] - r[0] >= HOUR)) return { v: true, how: `${(ps.by || ['감지 폰']).join('·')}이 1시간 넘게 누운 자세를 확인` };
     const a = x.tracking && x.tracking.checks.map(c => c.answers && c.answers.long_lie).find(Boolean);
     if (a === 'yes') return { v: true, how: '24시간 확인에서 답함' };
     if (a === 'no') return { v: false, how: '24시간 확인에서 답함' };
@@ -55,7 +58,7 @@
       criteria: [
         // 앱이 아는 횟수만 셈: 2번 미만이면 '아니요'가 아니라 '앱 기록상 N번' (모르는 낙상이 있을 수 있음)
         ['지난 12개월 동안 2번 이상 넘어짐', falls >= 2 ? true : null, falls >= 2 ? '' : `앱 기록상 ${falls}번`],
-        ['치료가 필요한 부상 (진료를 받았다는 기록)', treat],
+        ['치료가 필요한 부상 (진료 기록)', treat],
         ['1시간 이상 혼자 일어나지 못함', lieV],
         ['의식을 잃었을 가능성', null, '앱에서 묻지 않음']
       ] };
@@ -65,19 +68,21 @@
     const h = Sel.home(x.homeId);
     const E = FD.Emergency;
     const lie = longLie(x);
-    const runs = (x.posture && x.posture.lyingRuns) || [];
+    const ps = Sel.posture(x);
+    const runs = (ps && ps.lyingRuns) || [];
     const t = x.tracking;
     const careRows = (x.care || []).map(c => `<li>${esc({ done: '진료 받음', planned: '받을 예정', none: '안 받음' }[c.status])}${c.visitAt ? ` · ${UI.dateTime(c.visitAt)}` : ''}${c.place ? ` · ${esc({ er: '응급실', hospital: '병원', clinic: '의원', other: '기타' }[c.place])}` : ''}
       ${c.clinicianNote ? `<br><span class="rec-quote">${esc(c.clinicianNote)}</span><small> (${esc(nameOf(c.enteredBy))}님이 입력한 글 그대로)</small>` : ''}</li>`).join('');
     const calls = (x.calls119 || []).filter(c => c.called === 'yes').map(c => `${esc(nameOf(c.callerId))}님이 119에 통화${c.transported === 'yes' ? ` · 병원 이송${c.hospital ? `(${esc(c.hospital)})` : ''}` : ''}`).join(', ');
     const checks = t ? t.checks.filter(c => c.status === 'answered').map(c => `<li>${c.phase === 99 ? '한 번 더' : c.phase + '시간'}: ${c.result === 'now' ? '<b>위험 신호</b>' : c.result === 'today' ? '오늘 진료 권유' : '이상 답 없음'}${c.answeredOn === 'family_phone' ? ' (가족이 대신 답함)' : c.answeredOn === 'detector_phone' ? ' (감지 폰에서 답함)' : ''}</li>`).join('') : '';
     return `<section class="rec-doc__inc">
-      <h3>${UI.dateTime(x.detectedAt)} · ${esc(h ? Sel.homeName(h) : '집')} ${esc(x.location || '')}</h3>
+      <div class="rec-inc__head"><div><p class="rec-inc__date">${UI.dateTime(x.detectedAt)}</p><h3>${esc(h ? Sel.homeName(h) : '집')} · ${esc(x.location || '')}</h3></div>
+        ${UI.RESULT_LABEL[x.result] ? `<span class="tag ${RESULT_TAG[x.result] || ''}">${esc(UI.RESULT_LABEL[x.result])}</span>` : ''}</div>
       <table class="rec-doc__tbl">
-        <tr><th>감지</th><td>${UI.dateTime(x.detectedAt)} (기기가 누운 자세를 처음 본 시각)${x.redetections ? ` · 다시 감지 ${x.redetections}번` : ''}</td></tr>
+        <tr><th>낙상 첫 감지 시각</th><td>${UI.dateTime(x.detectedAt)}${x.redetections ? ` · 다시 감지 ${x.redetections}번` : ''}</td></tr>
         <tr><th>결과</th><td>${esc(RESULT[x.result] || '-')}${x.closedAt ? ` · ${UI.hm24(x.closedAt)}` : ''}</td></tr>
-        <tr><th>자세 기록</th><td>${runs.length ? `누운 자세 확인: ${runs.map(r => (r[1] - r[0] < 1000 ? UI.clock(r[0]) : `${UI.clock(r[0])}~${UI.clock(r[1])}`)).join(', ')} (확인된 때만)` : '확인된 자세 기록 없음'}</td></tr>
-        <tr><th>1시간 이상 못 일어남</th><td>${YN(lie.v)}${lie.how ? ` (${esc(lie.how)})` : ''}</td></tr>
+        <tr><th>쓰러져 있던 시간</th><td>${runs.length ? `${runs.map(r => (r[1] - r[0] < 1000 ? UI.clock(r[0]) : `${UI.clock(r[0])}~${UI.clock(r[1])}`)).join(', ')} <small>(${esc((ps.by || ['감지 폰']).join('·'))} 확인)</small>` : '확인된 기록 없음 <small>(감지 폰·카메라가 확인한 때만 적어요)</small>'}</td></tr>
+        <tr><th>1시간 이상 못 일어남</th><td>${ynTag(lie.v)}${lie.how ? ` <small>(${esc(lie.how)})</small>` : ''}</td></tr>
         <tr><th>119</th><td>${calls || '직접 입력한 통화 기록 없음'}</td></tr>
         ${medLine(x)}
       </table>
@@ -102,20 +107,26 @@
     const age = p.birth ? `만 ${UI.age(p.birth)}세` : '나이 확인 안 됨';
     return `${UI.subHeader('진료용 기록', { right: `<button class="icon-btn no-print" data-action="rec.print" aria-label="PDF로 저장·인쇄">${ic('print')}</button>` })}
       <div class="page page--tight rec-doc">
-        <header class="rec-doc__head"><h2>${esc(p.name)} · 낙상 기록</h2><p>${esc(age)} · 지병: ${esc(UI.listLabel(p.conditions))} · 만든 날 ${UI.dateTime(FD.Store.now())}</p></header>
+        <header class="rec-doc__head">${UI.avatar(p, 'lg')}<div><h2>${esc(p.name)} · 낙상 기록</h2><p>${esc(age)} · 지병: ${esc(UI.listLabel(p.conditions))}</p><p class="rec-doc__made">만든 날 ${UI.dateTime(FD.Store.now())}</p></div></header>
         <section class="rec-doc__sum"><h3>지난 12개월</h3>
-          <p>넘어짐 <b>${s.falls}번</b> (앱이 감지 ${s.auto} · 직접 추가 ${s.manualFalls}) · 넘어질 뻔함 ${s.near}번 (따로 셈)</p>
-          <table class="rec-doc__tbl"><caption>세계 낙상 지침(2022)이 고위험으로 보는 경우</caption>
-            ${s.criteria.map(c => `<tr><th>${esc(c[0])}</th><td>${c[2] ? esc(c[2]) : YN(c[1])}</td></tr>`).join('')}</table>
+          <div class="rec-stats">
+            <div class="rec-stat"><p class="rec-stat__v">넘어짐 <b>${s.falls}</b>번</p><p class="rec-stat__s">앱이 감지 ${s.auto} · 직접 추가 ${s.manualFalls}</p></div>
+            <div class="rec-stat"><p class="rec-stat__v">넘어질 뻔함 <b>${s.near}</b>번</p><p class="rec-stat__s">넘어짐과 따로 셈</p></div>
+          </div>
+          <p class="rec-label">세계 낙상 지침(2022)이 고위험으로 보는 경우</p>
+          <table class="rec-doc__tbl rec-doc__tbl--crit">
+            ${s.criteria.map(c => `<tr><th>${esc(c[0])}</th><td>${c[2] ? ynTag(c[1] === true ? true : null, c[2]) : ynTag(c[1])}</td></tr>`).join('')}</table>
           <p class="rec-small">'확인 안 됨'은 아니라는 뜻이 아니에요. 앱이 확인하지 못했다는 뜻이에요.</p>
-          <p class="rec-label">의사에게 물어볼 것</p>
-          <ul class="rec-doc__list"><li>먹고 있는 약이 넘어지는 데 영향을 주는지 (약 검토)</li><li>누웠을 때와 섰을 때 혈압 재 보기</li><li>시력 검사</li><li>뼈 건강 (골다공증)</li></ul>
+        </section>
+        <section class="rec-doc__sum"><h3>의사에게 물어볼 것</h3>
+          <ul class="rec-ask">${['먹고 있는 약이 넘어지는 데 영향을 주는지 (약 검토)', '누웠을 때와 섰을 때 혈압 재 보기', '시력 검사', '뼈 건강 (골다공증)'].map(t => `<li>${ic('circle-check')}<span>${t}</span></li>`).join('')}</ul>
         </section>
         <h3 class="rec-doc__h">사고 기록 (${list.length}건)</h3>
         ${list.map(incidentBlock).join('') || '<p class="rec-small">앱이 감지한 낙상이 없어요.</p>'}
         <h3 class="rec-doc__h">직접 추가한 낙상·넘어질 뻔함 (${manual.length}건)</h3>
-        ${manual.length ? `<ul class="rec-doc__list">${manual.map(m => `<li>${esc(m.date)} · ${KIND[m.kind]}${m.place ? ` · ${esc(m.place)}` : ''}${m.note ? ` · ${esc(m.note)}` : ''} <small>(${esc(nameOf(m.enteredBy))}님이 입력)</small>
-          ${me.id === m.subjectId || me.id === m.enteredBy ? `<button class="link-btn link-btn--muted no-print" data-action="rec.mf-del" data-id="${m.id}">지우기</button>` : ''}</li>`).join('')}</ul>` : '<p class="rec-small">없어요.</p>'}
+        ${manual.length ? `<div class="rec-manual">${manual.map(m => `<div class="rec-manual__row"><span class="tag ${m.kind === 'fall' ? 'tag--stop' : 'tag--warn'}">${KIND[m.kind]}</span>
+          <div class="rec-manual__main"><b>${esc(m.date)}${m.place ? ` · ${esc(m.place)}` : ''}</b>${m.note ? `<p>${esc(m.note)}</p>` : ''}<small>${esc(nameOf(m.enteredBy))}님이 입력</small></div>
+          ${me.id === m.subjectId || me.id === m.enteredBy ? `<button class="link-btn link-btn--muted no-print" data-action="rec.mf-del" data-id="${m.id}">지우기</button>` : ''}</div>`).join('')}</div>` : '<p class="rec-small">없어요.</p>'}
         <button class="btn btn--outline btn--block no-print" style="margin-top:10px" data-action="rec.mf-add" data-id="${esc(pid)}">${ic('plus')} 카메라가 놓친 낙상·넘어질 뻔함 추가</button>
         <p class="rec-doc__foot">가족이 기록한 참고 자료이며 진단이 아닙니다. 사진은 넣지 않았어요.</p>
         <button class="btn btn--primary btn--lg btn--block no-print" style="margin-top:14px" data-action="rec.print">${ic('print')} PDF로 저장·인쇄</button>

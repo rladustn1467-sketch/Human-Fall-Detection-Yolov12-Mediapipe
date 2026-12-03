@@ -11,6 +11,8 @@
     html: '<div id="prevent-host"></div>',
     mount: el => { if (window.FD_PREVENT) window.FD_PREVENT.render(el.querySelector('#prevent-host')); }
   }), { tab: 'prevent', live: true });
+  /* 운동 영상 전체 (예방 탭의 '모두 보기') */
+  R.register('/prevent/videos', () => (window.FD_PREVENT ? window.FD_PREVENT.videosPage() : ''), { tab: 'prevent', parent: '/prevent' });
 
   /* 로그인 · 온보딩 진행 상태에 따라 보낼 곳 결정 */
   R.setGuard(p => {

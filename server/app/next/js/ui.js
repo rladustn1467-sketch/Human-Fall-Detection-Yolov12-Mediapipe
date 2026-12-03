@@ -109,9 +109,9 @@
   // 홈캠·CCTV 는 시험 모드의 예시 기기. 실제 모드의 연결 방식 목록은 devices.js (PC 는 개발용 서버에서만) (devices.py)
   const DEVICE_TYPE = { homecam: '홈캠', cctv: 'CCTV', pc: 'PC 감지 프로그램', phone: '감지용 휴대폰' };
   const DEVICE_ICON = { homecam: 'video', cctv: 'camera', pc: 'desktop', phone: 'mobile-screen' };
-  const deviceTypes = () => (FD.MODE === 'live' ? ['phone'] : ['homecam', 'cctv']);   // 시험 모드 기기 추가 시트용
+  const deviceTypes = () => (FD.MODE === 'live' ? ['phone'] : ['homecam', 'cctv', 'phone']);   // 시험 모드 기기 추가 시트용
   const STATUS_LABEL = { ok: '정상', disconnected: '연결 안 됨', off: '꺼짐' };
-  const RESULT_LABEL = { self: '본인 응답', family: '가족 확인', reported: '신고됨', auto_reported: '자동 신고됨' };
+  const RESULT_LABEL = { self: '본인 응답', family: '가족 확인', reported: '모의 119 신고', auto_reported: '모의 119 자동 신고' };
   const RESPONSE_LABEL = { within60: '60초 내 응답', after60: '60초 후 응답', none: '무응답으로 가족 알림' };
   const deviceName = d => `${DEVICE_TYPE[d.type] || '기기'} · ${d.location}`;
   /* 이 휴대폰의 감지 기능 (Android 앱 mobile/ 의 Detector 플러그인): 실제 모드의 Android 앱 안에서만 있음 (브라우저에는 없음) */
@@ -126,14 +126,44 @@
     offline: '기기에서 상태 신호가 오지 않아요',
     camera: '기기가 카메라가 작동하지 않는다고 알려 왔어요'
   };
-  const ic = (name, cls) => `<i class="fa-solid fa-${name}${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`;
+  /* 아이콘: 가는 선의 Lucide 아이콘을 쓰고, 대응하는 모양이 없는 것만 Font Awesome 으로 그림.
+     코드의 아이콘 이름은 그대로 Font Awesome 이름을 씀 (이 표에서 바꿔 그림) */
+  const LUCIDE = {
+    'ambulance': 'ambulance', 'android': 'smartphone', 'arrow-left': 'arrow-left', 'battery-quarter': 'battery-low', 'bell': 'bell',
+    'bell-slash': 'bell-off', 'camera': 'camera', 'check': 'check', 'chevron-down': 'chevron-down', 'chevron-up': 'chevron-up', 'chevron-left': 'chevron-left',
+    'chevron-right': 'chevron-right', 'circle-check': 'circle-check', 'circle-exclamation': 'circle-alert', 'circle-info': 'info',
+    'circle-notch': 'loader-circle', 'circle-pause': 'circle-pause', 'circle-question': 'circle-help', 'clipboard-check': 'clipboard-check',
+    'clock': 'clock', 'close': 'x', 'cloud-arrow-up': 'cloud-upload', 'code': 'code', 'copy': 'copy', 'database': 'database',
+    'desktop': 'monitor', 'dizzy': 'frown', 'door-open': 'door-open', 'eye-slash': 'eye-off', 'file-medical': 'file-heart',
+    'gear': 'settings', 'hand': 'hand', 'hand-holding-heart': 'hand-heart', 'heart': 'heart', 'history': 'history', 'home': 'house',
+    'hospital': 'hospital', 'house': 'house', 'house-circle-exclamation': 'house', 'house-medical': 'house-plus', 'image': 'image',
+    'key': 'key-round', 'link': 'link', 'list-check': 'list-checks', 'list-ol': 'list-ordered', 'location-crosshairs': 'locate-fixed',
+    'location-dot': 'map-pin', 'lock': 'lock', 'lock-open': 'lock-open', 'magnifying-glass': 'search', 'map': 'map',
+    'map-location-dot': 'map-pinned', 'mobile-retro': 'smartphone', 'mobile-screen': 'smartphone', 'paper-plane': 'send', 'pen': 'pencil',
+    'people-group': 'users', 'people-roof': 'users-round', 'phone': 'phone', 'pills': 'pill', 'play': 'play', 'plus': 'plus',
+    'power-off': 'power', 'print': 'printer', 'qrcode': 'qr-code', 'radio': 'radio', 'right-from-bracket': 'log-out', 'robot': 'bot',
+    'satellite-dish': 'satellite-dish', 'search': 'search', 'share': 'share', 'share-nodes': 'share-2', 'shield-halved': 'shield-check',
+    'shield-heart': 'shield-plus', 'sliders': 'sliders-horizontal', 'square': 'square', 'square-check': 'square-check', 'stethoscope': 'stethoscope',
+    'stop': 'square', 'stopwatch': 'timer', 'store': 'store', 'thumbs-up': 'thumbs-up', 'trash': 'trash-2', 'trash-can': 'trash-2',
+    'triangle-exclamation': 'triangle-alert', 'truck-medical': 'ambulance', 'user': 'user', 'user-check': 'user-check',
+    'user-doctor': 'stethoscope', 'user-group': 'users', 'user-lock': 'lock-keyhole', 'user-minus': 'user-minus', 'user-plus': 'user-plus',
+    'user-slash': 'user-x', 'users': 'users', 'video': 'video', 'video-slash': 'video-off', 'wifi': 'wifi', 'wrench': 'wrench', 'xmark': 'x',
+    // 예방 탭 (Font Awesome 이름이 없거나 다른 것은 Lucide 이름 그대로)
+    'couch': 'armchair', 'shoe-prints': 'footprints', 'glasses': 'glasses', 'dumbbell': 'dumbbell', 'person-walking': 'person-standing',
+    'clipboard-list': 'clipboard-list', 'book-open': 'book-open', 'heart-pulse': 'heart-pulse', 'activity': 'activity', 'scale-balanced': 'accessibility'
+  };
+  const ic = (name, cls) => LUCIDE[name]
+    ? `<i class="ico icon-${LUCIDE[name]}${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`
+    : `<i class="fa-solid fa-${name}${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`;
 
   /* ---------- 아바타 ---------- */
-  const AV = ['#2F7F86', '#C26A4A', '#6A7FB5', '#8A6BA8', '#4E8F5E', '#B08A2E'];
+  // 옅은 바탕 + 진한 글자 (글자 대비 5:1 이상)
+  const AV = [['#E3EEF9', '#1B5E96'], ['#ECE8FB', '#5B46B8'], ['#DFF2EF', '#1D6E66'], ['#FBE9E2', '#A5482A'], ['#E8ECF1', '#3E5068'], ['#F7E6EE', '#9A3D69']];
   function avatar(p, size) {
     if (!p) return '';
     let n = 0; for (const c of p.id) n += c.charCodeAt(0);
-    return `<span class="avatar${size ? ' avatar--' + size : ''}" style="background:${AV[n % AV.length]}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span>`;
+    const [bg, fg] = AV[n % AV.length];
+    return `<span class="avatar${size ? ' avatar--' + size : ''}" style="background:${bg};color:${fg}" aria-hidden="true">${esc(p.name.slice(0, 1))}</span>`;
   }
 
   /* ---------- 가려진 낙상 이미지 (배경 블러 + 사람 실루엣) ---------- */

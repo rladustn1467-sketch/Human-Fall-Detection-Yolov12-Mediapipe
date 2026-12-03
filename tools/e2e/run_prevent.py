@@ -58,7 +58,14 @@ def scenario(a, b):
     check("운동은 질병관리청 누리집으로 연결", len(links) == 2, links)
     # 2026-11-23 사용자 요청: 운동 영상은 썸네일 카드로, 운동이 맨 위 · 점검은 뒤로
     vids = a.ev("[...document.querySelectorAll('#pv-exercise a.pv-video')].map(x=>x.href+'|'+x.querySelector('img').getAttribute('src'))") or []
-    check("운동 영상 썸네일 2개 (유튜브 그림, 누르면 영상)", len(vids) == 2 and all("youtube.com/watch?v=" in v and "i.ytimg.com/vi/" in v for v in vids), vids)
+    # 2026-12-03 사용자 요청: 공식 기관 영상 10개 추가. 예방 탭에는 대표 2개 + '더보기' → 운동 영상 페이지 (종류 칩 + 전체)
+    check("예방 탭에는 대표 영상 2개 (유튜브 그림, 누르면 영상)", len(vids) == 2 and all("youtube.com/watch?v=" in v and "i.ytimg.com/vi/" in v for v in vids), vids)
+    a.do("document.querySelector('[data-action=\"pv.videos\"]').click();await w(800)")
+    n_all = a.ev("location.hash+'|'+document.querySelectorAll('#pv-videos-page a.pv-video').length")
+    a.do("document.querySelector('[data-action=\"pv.vcat\"][data-v=\"balance\"]').click();await w(500)")
+    bal = a.ev("[...document.querySelectorAll('#pv-videos-page a.pv-video')].map(x=>x.innerText)") or []
+    check("더보기 → 운동 영상 페이지 12개, '균형'을 고르면 균형 영상만", n_all == "#/prevent/videos|12" and len(bal) >= 1 and all("균형" in b for b in bal), (n_all, bal))
+    a.do("location.hash='#/prevent';await w(1000)")
     order = a.ev("[...document.querySelectorAll('#prevent-module .pv-card')].map(x=>x.id)") or []
     check("순서: 운동 → 몸 기능 확인 → 나의 점검 → 집 안 점검", [x for x in order if x != "pv-family"] == ["pv-exercise", "pv-measure", "pv-si", "pv-home"], order)
 
@@ -69,7 +76,13 @@ def scenario(a, b):
     t = text(a)
     check("1·2번은 2점씩 → 4점, 의사와 이야기", "4점" in t and "4점 이상이에요" in t, t[t.find("나의 점검"):t.find("나의 점검") + 200])
     check("'예'라고 한 항목마다 안내", "다음 진료 때 꼭 말해 주세요" in t and "보조기가 몸에 맞는지" in t)
-    check("위험 신호 → 운동 전에 의사와 상담을 맨 위에", "운동을 시작하기 전에 의사와 상담하세요" in t)
+    # 2026-12-03 사용자 요청: 운동 기록과 운동 영상 사이에 접힌 채로, 펼치면 이유가 줄마다
+    order2 = a.ev("[...document.querySelectorAll('#prevent-module .pv-track, #prevent-module .pv-warn, #prevent-module .pv-card')].map(x=>x.id).slice(0,3).join(',')")
+    check("위험 신호 → 의사와 상담 (운동 기록과 운동 영상 사이, 접힘)", "운동을 시작하기 전에 의사와 상담하세요" in t and order2 == "pv-track,pv-warn,pv-exercise"
+          and "4점 이상이면 넘어질 위험이 있어요" not in t, order2)
+    a.do("document.querySelector('[data-action=\"pv.warn\"]').click();await w(500)")
+    check("펼치면 이유가 보임", "나의 점검 4점" in text(a) and "4점 이상이면 넘어질 위험이 있어요" in text(a))
+    a.do("document.querySelector('[data-action=\"pv.warn\"]').click();await w(300)")
 
     # 30초 의자에서 일어서기
     # 2026-11-23 의도한 변경: 시작 뒤 3·2·1 준비를 먼저 보여 줌 (자세 잡는 시간이 기록에 안 들어가게)
@@ -125,7 +138,7 @@ def scenario(a, b):
     a.do("document.querySelector('#sheet-root [data-action=\"pv.ol-save\"]').click();await w(1500)")
     t = text(a)
     check("카드에 한 발 서기 평균과 양발 기록", "한 발 서기" in t and "위험 높음" in t and "왼발 7초·5초" in t, t[t.find("한 발 서기"):t.find("한 발 서기") + 120])
-    check("결과로 기초군 운동을 권함", "기초군 운동</b>이 맞아요" in (a.ev("document.getElementById('pv-exercise').innerHTML") or ""))
+    check("결과로 기초군 운동을 권함", "기초군 운동</b>이 적합해요" in (a.ev("document.getElementById('pv-exercise').innerHTML") or ""))
     first = a.ev("document.querySelector('#pv-exercise a.pv-video').innerText") or ""
     check("추천 영상(기초군)이 맨 앞에 '추천' 표시", "기초군" in first and "추천" in first, first)
 

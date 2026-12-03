@@ -97,7 +97,8 @@ def scenario(a, b, base):
     b.do("location.reload()", 2500)
     b.do(f"location.hash='#/history/{iid}';await w(1500)")
     page = b.ev("document.body.innerText") or ""
-    check("사고 기록: 누운 자세가 확인된 때", "자세 기록" in page and "누운 자세가 확인된 때" in page, page[:400])
+    # 2026-12-03 사용자 요청: '자세 기록' → '쓰러져 있던 시간'
+    check("사고 기록: 누운 자세가 확인된 때", "쓰러져 있던 시간" in page and "누운 자세가 확인된 때" in page, page[:400])
     check("사고 기록: 확인 못 한 시간에도 누워 있었을 수 있음", "확인하지 못한 시간에도 누워 있었을 수 있어요" in page)
 
 

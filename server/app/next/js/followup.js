@@ -17,16 +17,16 @@
 
   // 위험 신호 문구 (질병관리청·서울아산병원·서울대병원 근거, research_notes/.../step5_followup_wording.md)
   const RED = {
-    headache_worse: '머리가 점점 더 아파지나요?',
-    vomit: '토한 적이 있나요?',
-    nausea: '속이 계속 메슥거리나요?',
-    drowsy: '자꾸 잠이 오거나, 깨우기 힘들다는 말을 들었나요?',
-    confused: '말이 어눌해지거나 헷갈리거나, 평소와 다르게 행동한다는 말을 들었나요?',
-    weak_side: '한쪽 팔이나 다리에 힘이 빠지거나 저린가요?',
-    seizure: '몸이 떨리며 경련(발작)이 있었나요?',
-    vision: '물체가 두 개로 보이거나, 잘 안 보이거나, 잘 안 들리나요?',
-    leg: '다리에 힘을 주고 서기 어렵거나, 한쪽 다리가 짧아 보이거나 바깥으로 돌아가 있나요?',
-    urine: '소변 색이 콜라처럼 진한 갈색인가요?'
+    headache_worse: '머리가 점점 더 아파요',
+    vomit: '토한 적이 있어요',
+    nausea: '속이 계속 메슥거려요',
+    drowsy: '자꾸 잠이 오거나, 깨우기 힘들다는 말을 들었어요',
+    confused: '말이 어눌해지거나 헷갈리거나, 평소와 다르게 행동한다는 말을 들었어요',
+    weak_side: '한쪽 팔이나 다리에 힘이 빠지거나 저려요',
+    seizure: '몸이 떨리며 경련(발작)이 있었어요',
+    vision: '물체가 두 개로 보이거나, 잘 안 보이거나, 잘 안 들려요',
+    leg: '다리에 힘을 주고 서기 어렵거나, 한쪽 다리가 짧아 보이거나 바깥으로 돌아가 있어요',
+    urine: '소변 색이 콜라처럼 진한 갈색이에요'
   };
   const SITE = { head: '머리', neck_back: '목·허리', hip_leg: '엉덩이·다리', arm: '팔' };
   const LV = { little: '조금', much: '많이' };
@@ -201,13 +201,57 @@
   on('fu.home', () => R.go('/'));
 
   /* ---------- 증상이 생겼어요 · 다 나았어요 · 넘어지지 않았어요 ---------- */
-  on('fu.symptom', async el => {
-    const ok = await UI.confirm({ title: '증상이 생겼나요?', body: '가족에게 바로 알리고, 진료 안내를 보여 드려요.', ok: '네, 알려 주세요', cancel: '취소' });
-    if (!ok) return;
+  /* 2026-12-03 사용자 요청: 누르자마자 가족에게 알리지 않고, 먼저 어떤 증상인지 고른 뒤
+     위험 증상이면 '지금 바로 진료' + 119 직접 전화·가족에게 알리기, 그 밖의 불편함이면 '오늘 진료' + 가족에게 알리기.
+     가족 알림(Act.followupSymptom)은 '가족에게 알리기'를 눌렀을 때만 */
+  on('fu.symptom', el => {
     const id = el.dataset.id;
-    try { await Act.followupSymptom(id); } catch (e) { UI.showError(e); return; }
-    const x = Sel.historyItem(id);
-    UI.openSheet({ title: '증상이 생겼어요', html: `${nowView(x || { id })}<div class="ov-note ov-note--list" style="margin-top:12px"><div><b>이런 증상이면 바로 진료</b><ul>${Object.values(RED).map(t => `<li>${esc(t.replace(/[?]$/, ''))}</li>`).join('')}</ul></div></div>` });
+    const picked = new Set();
+    let other = false, notified = false;
+    const step1 = () => `<p class="fu-sym__lead">해당하는 증상을 모두 눌러 주세요. <b>하나라도 있으면 바로 진료가 필요해요.</b></p>
+      <div class="fu-checks">${Object.entries(RED).map(([k, t]) => `<button class="fu-check${picked.has(k) ? ' is-on' : ''}" data-action="fu.sym" data-v="${k}" aria-pressed="${picked.has(k)}">
+        ${ic(picked.has(k) ? 'square-check' : 'square')}<span>${esc(t)}</span></button>`).join('')}
+        <button class="fu-check fu-check--mild${other ? ' is-on' : ''}" data-action="fu.sym-other" aria-pressed="${other}">${ic(other ? 'square-check' : 'square')}<span>그 밖에 아프거나 불편한 곳이 있어요</span></button></div>
+      <div class="fu-sym__foot"><button class="btn btn--primary btn--lg btn--block" data-action="fu.sym-next">다음</button>
+        <p class="rec-small" style="text-align:center;margin-top:10px">위급하면 고르지 말고 바로 119에 전화하세요.</p></div>`;
+    const notifyBtn = () => (notified
+      ? `<button class="btn btn--ghost btn--lg btn--block" disabled>${ic('circle-check')} 가족에게 알렸어요</button>`
+      : `<button class="btn btn--primary btn--lg btn--block" data-action="fu.sym-notify">${ic('bell')} 가족에게 알리기</button>`);
+    // 고른 증상: 다른 카드처럼 아이콘 원 + 한 줄씩
+    const pickedList = (icon, cls, items) => `<p class="fu-sym__label">고른 증상 ${items.length}개</p>
+      <div class="fu-picked">${items.map(t => `<div class="fu-picked__row"><span class="fu-picked__ic ${cls}">${ic(icon)}</span><span>${esc(t)}</span></div>`).join('')}</div>`;
+    const step2 = () => {
+      if (picked.size) {
+        return `<div class="fu-alert fu-alert--now">${ic('triangle-exclamation')}<div><b>지금 바로 진료가 필요해요</b>
+            <p>혼자 움직이지 말고, 가까운 사람에게 도움을 청하세요.</p></div></div>
+          ${pickedList('triangle-exclamation', 'is-red', [...picked].map(k => RED[k]).concat(other ? ['그 밖에 아프거나 불편한 곳이 있어요'] : []))}
+          <div class="stack" style="margin-top:18px">
+            <a class="btn btn--119 btn--block btn--lg" href="tel:119" data-call119="${esc(id)}">${ic('phone')} 119에 직접 전화</a>
+            ${notifyBtn()}</div>
+          <button class="link-btn fu-sym__again" data-action="fu.sym-back">${ic('arrow-left')} 증상 다시 고르기</button>`;
+      }
+      if (other) {
+        return `<div class="fu-alert fu-alert--today">${ic('hospital')}<div><b>오늘 진료를 받아 보세요</b>
+            <p>증상이 심해지거나 위험 증상이 생기면 바로 119에 전화하세요.</p></div></div>
+          ${pickedList('circle-exclamation', 'is-warn', ['그 밖에 아프거나 불편한 곳이 있어요'])}
+          <div class="stack" style="margin-top:18px">${notifyBtn()}
+            <a class="btn btn--ghost btn--block" href="tel:119" data-call119="${esc(id)}">${ic('phone')} 119에 전화</a></div>
+          <button class="link-btn fu-sym__again" data-action="fu.sym-back">${ic('arrow-left')} 증상 다시 고르기</button>`;
+      }
+      return `<div class="notice notice--ok">${ic('circle-check')}<span>고른 증상이 없어요. 증상이 생기면 다시 '증상이 생겼어요'를 눌러 주세요.</span></div>
+        <div class="stack" style="margin-top:16px"><button class="btn btn--ghost btn--block" data-action="fu.sym-back">증상 다시 고르기</button>
+          <button class="btn btn--primary btn--block" data-action="sheet.close">닫기</button></div>`;
+    };
+    const api = UI.openSheet({ title: '어떤 증상이 있나요?', html: step1() });
+    const show = (title, html) => { const h = api.el && api.el.querySelector('.sheet__head h2'); if (h) h.textContent = title; api.replace(html); };
+    on('fu.sym', b => { const k = b.dataset.v; picked.has(k) ? picked.delete(k) : picked.add(k); api.replace(step1()); });
+    on('fu.sym-other', () => { other = !other; api.replace(step1()); });
+    on('fu.sym-next', () => show(picked.size ? '바로 진료가 필요해요' : other ? '진료를 받아 보세요' : '증상 확인', step2()));
+    on('fu.sym-back', () => show('어떤 증상이 있나요?', step1()));
+    on('fu.sym-notify', async b => {
+      try { await UI.busy(b, () => Act.followupSymptom(id)); } catch (e) { UI.showError(e); return; }
+      notified = true; api.replace(step2()); toast('가족에게 알렸어요', 'ok');
+    });
   });
   async function endTracking(id, reason, title, body) {
     if (!(await UI.confirm({ title, body, ok: '네', cancel: '취소' }))) return;

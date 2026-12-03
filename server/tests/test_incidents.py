@@ -126,8 +126,8 @@ class TimeTest(IncidentTestBase):
         self.assertEqual((v["status"], v["result"], v["reportKind"], v["reportedBy"], v["reportedAt"], v["closedAt"],
                           v["response"], v["autoReportAt"], v["reportedTargetIds"]),
                          ("reported", "auto_reported", "simulation", "auto", T + 240 * S, T + 240 * S, "none", None, [self.a]))
-        self.assertIn("119에 신고했어요", v["log"][-1]["text"])
-        self.assertNotIn("모의", v["log"][-1]["text"])           # 화면에 표시하지 않음 (사용자 결정 2026-11-04)
+        self.assertIn("모의 119에", v["log"][-1]["text"])
+        self.assertIn("모의 119", v["log"][-1]["text"])           # 화면에 늘 '모의 119' (사용자 결정 2026-12-03)
         self.assertEqual(self.kinds(self.a), ["auto_reported"])
         self.assertEqual(self.kinds(self.b), ["family_alert", "auto_reported"])
         self.assertEqual(incidents.tick(self.conn, T + 999 * S), 0)       # 끝난 사고는 그대로
@@ -219,7 +219,7 @@ class ActionTest(IncidentTestBase):
         v = self.view(self.a, iid)
         self.assertEqual((v["status"], v["result"], v["reportKind"], v["reportedBy"], v["reportedTargetIds"]),
                          ("reported", "reported", "simulation", self.b, [self.a]))
-        self.assertIn("119에 신고했어요", v["log"][-1]["text"])
+        self.assertIn("모의 119에", v["log"][-1]["text"])
         self.assertAccountError(409, incidents.report, self.conn, self.d, iid, [], now=T + 6 * S)   # 중복 신고 없음
         self.assertEqual(self.count("incidents"), 1)
         self.assertEqual([d["kind"] for d in self.deliveries()], ["reported", "reported"])   # 에이·디에게 (신고한 비 제외)

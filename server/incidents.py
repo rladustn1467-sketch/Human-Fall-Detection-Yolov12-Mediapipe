@@ -37,7 +37,7 @@ OPEN_STATUSES = ("detected", "no_response", "help", "checking")
 LOCATION_MAX = 20
 STATE_INCIDENT_LIMIT = 200  # 화면에 보내는 사고 수 (진행 중 + 최근 것)
 STATE_NOTIF_LIMIT = 60
-REPORT_KIND = "simulation"  # 실제 119 신고 기능은 없음. 기록만 남기고 어디에도 연락하지 않음 (화면에는 표시 안 함, 사용자 결정 2026-11-04)
+REPORT_KIND = "simulation"  # 실제 119 신고 기능은 없음. 기록만 남기고 어디에도 연락하지 않음 (화면에는 늘 '모의 119', 사용자 결정 2026-12-03)
 
 
 def now_ms():
@@ -497,8 +497,8 @@ LOG_TEXT = {
     "help": "{name}님이 도움이 필요하다고 응답했어요 ({n}번째)",
     "checked": "{name}님이 확인했어요",
     "closed": "{name}님이 괜찮은 것을 확인하고 종료했어요",
-    "reported": "{name}님이 119에 신고했어요",
-    "auto_reported": "아무도 확인하지 않아 자동으로 119에 신고했어요",
+    "reported": "{name}님이 모의 119에 신고했어요",
+    "auto_reported": "아무도 확인하지 않아 모의 119에 자동으로 신고했어요",
     "call119_pressed": "{name}님이 119 전화 버튼을 눌렀어요 (통화했는지는 앱이 알 수 없어요)",
     "followup_symptom": "{name}님이 낙상 뒤 '증상이 생겼어요'를 눌렀어요",
     "device_help": "감지 폰에서 도움을 요청해 가족에게 알렸어요",
