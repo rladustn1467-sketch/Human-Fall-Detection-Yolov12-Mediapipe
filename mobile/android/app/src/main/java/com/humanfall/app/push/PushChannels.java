@@ -15,6 +15,8 @@ import android.os.Build;
  */
 public final class PushChannels {
     public static final String FALL_ALERT = "fall_alert";
+    /** 하루 첫 모습 확인 알림 (서버 push.DAILY_CHANNEL_ID): 보통 알림, 낙상 경보와 구분 (사용자 결정 2026-11-23) */
+    public static final String DAILY_NOTICE = "daily_notice";
 
     private PushChannels() {
     }
@@ -22,7 +24,14 @@ public final class PushChannels {
     public static void ensure(Context context) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (nm == null || nm.getNotificationChannel(FALL_ALERT) != null) return;   // 이미 있으면 사용자가 바꾼 설정 유지
+        if (nm == null) return;
+        if (nm.getNotificationChannel(DAILY_NOTICE) == null) {   // 이미 있으면 사용자가 바꾼 설정 유지
+            NotificationChannel daily = new NotificationChannel(DAILY_NOTICE, "하루 안부 알림", NotificationManager.IMPORTANCE_DEFAULT);
+            daily.setDescription("정한 시각까지 가족의 모습이 보이지 않을 때 등 안부 소식을 알려요");
+            daily.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            nm.createNotificationChannel(daily);
+        }
+        if (nm.getNotificationChannel(FALL_ALERT) != null) return;   // 이미 있으면 사용자가 바꾼 설정 유지
         NotificationChannel ch = new NotificationChannel(FALL_ALERT, "낙상 사고 알림", NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("가족 그룹의 집에서 낙상이 감지되면 알려요");
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);   // 잠금 화면 문구에는 이름·주소가 없음

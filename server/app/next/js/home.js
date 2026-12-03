@@ -79,6 +79,7 @@
         <span style="flex:1;min-width:0"><span class="det-home__name" style="display:block">${esc(Sel.homeName(h, me))}</span>
         <span class="det-home__sum k-${incident ? 'stop' : sum.kind}" style="display:block">${incident ? '낙상 사고 진행 중' : esc(summary)}</span></span>
         ${ic('chevron-down', 'det-home__caret')}</button>
+      ${FD.Daily ? FD.Daily.homeLine(h) : ''}
       <div class="det-home__devs">${devs.length ? devs.map(d => devRow(d, canEdit)).join('') : `<div class="det-dev"><div class="det-dev__fix" style="margin:0"><span>연결된 기기가 없어요</span>${canEdit ? `<button class="btn btn--soft btn--sm" data-action="home.add-device" data-id="${h.id}">기기 추가</button>` : ''}</div></div>`}</div>
     </section>`;
   }
@@ -249,6 +250,7 @@
         ${FD.Demo ? FD.Demo.watchingBanner(me) : ''}
         ${incs.map(i => incidentBanner(i, me)).join('')}
         ${FD.Followup ? FD.Followup.homeCards(me) : ''}
+        ${FD.Daily ? FD.Daily.homeCards(me) : ''}
         <section aria-labelledby="det-h"><div class="section__head"><h2 class="section__title" id="det-h">감지 현황</h2></div>${homesSection(me)}</section>
         ${phoneCard(me)}
         ${td.length ? `<section class="todo-card" aria-label="설정 미완료"><p class="todo-card__head">${ic('list-check')} 아직 입력하지 않은 정보가 있어요</p>
@@ -263,7 +265,8 @@
   const NOTIF_ICON = { family_alert: 'triangle-exclamation', help: 'hand', self_ok: 'user-check', checked: 'user-check',
     closed: 'circle-check', reported: 'truck-medical', auto_reported: 'truck-medical', redetected: 'person-falling',
     checking_reminder: 'clock', checker_left: 'triangle-exclamation', followup_due: 'clipboard-check', followup_reminder: 'clipboard-check',
-    followup_missed: 'triangle-exclamation', followup_now: 'triangle-exclamation', followup_today: 'hospital', followup_symptom: 'triangle-exclamation', device_problem: 'triangle-exclamation', device_back: 'circle-check', device_low_battery: 'battery-quarter', home_changed: 'house', member_joined: 'user-plus', member_removed: 'user-minus' };
+    followup_missed: 'triangle-exclamation', followup_now: 'triangle-exclamation', followup_today: 'hospital', followup_symptom: 'triangle-exclamation', device_problem: 'triangle-exclamation', device_back: 'circle-check', device_low_battery: 'battery-quarter', home_changed: 'house',
+    daily_consent: 'hand-holding-heart', daily_missed: 'phone', daily_seen: 'sun', member_joined: 'user-plus', member_removed: 'user-minus' };
   on('notif.open', () => R.go('/notifications'));
   on('notif.item', el => {
     const inc = Sel.incident(el.dataset.inc);

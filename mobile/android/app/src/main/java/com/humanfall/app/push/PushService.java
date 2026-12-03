@@ -38,26 +38,32 @@ public class PushService extends FirebaseMessagingService {
         }
         RemoteMessage.Notification n = msg.getNotification();
         show(this, incidentId, n != null && n.getTitle() != null ? n.getTitle() : "낙상 지킴이",
-                n != null && n.getBody() != null ? n.getBody() : "낙상 사고가 감지됐어요. 확인해 주세요.");
+                n != null && n.getBody() != null ? n.getBody() : "낙상 사고가 감지됐어요. 확인해 주세요.", data.get("kind"));
     }
 
     static void show(Context context, String incidentId, String title, String body) {
+        show(context, incidentId, title, body, null);
+    }
+
+    /** kind "daily": 하루 첫 모습 확인 알림은 보통 알림 채널 (낙상 경보처럼 크게 울리지 않음) */
+    static void show(Context context, String incidentId, String title, String body, String kind) {
+        boolean daily = "daily".equals(kind);
         PushChannels.ensure(context);
         Intent open = new Intent(context, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (incidentId != null) open.putExtra(EXTRA_INCIDENT, incidentId);
         PendingIntent pi = PendingIntent.getActivity(context, incidentId == null ? 0 : incidentId.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder b = new NotificationCompat.Builder(context, PushChannels.FALL_ALERT)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(context, daily ? PushChannels.DAILY_NOTICE : PushChannels.FALL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_fall_alert)
                 .setContentTitle(title)
                 .setContentText(body)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(daily ? NotificationCompat.PRIORITY_DEFAULT : NotificationCompat.PRIORITY_MAX)
+                .setCategory(daily ? NotificationCompat.CATEGORY_REMINDER : NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(pi);
         NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (nm != null && nm.areNotificationsEnabled()) nm.notify(incidentId == null ? "fall" : incidentId, 1, b.build());
+        if (nm != null && nm.areNotificationsEnabled()) nm.notify(daily ? "daily" : incidentId == null ? "fall" : incidentId, 1, b.build());
     }
 }

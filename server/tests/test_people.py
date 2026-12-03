@@ -119,7 +119,10 @@ class SetupTest(PeopleTestBase):
         home = self.state(self.b)["homes"][0]
         self.assertEqual(home, {"id": home_id, "groupId": self.g1, "address": "서울 마포구 월드컵로 100 101동 1203호",
                                 "centralPw": False, "doorPw": False, "centralAccess": None, "doorAccess": None,
-                                "adminIds": [self.a]})                       # 집을 등록한 사람이 관리자
+                                "adminIds": [self.a],                        # 집을 등록한 사람이 관리자
+                                # 2026-12-03 의도한 변경: 집마다 하루 첫 모습 확인 상태가 붙음 (9단계, 처음에는 꺼짐)
+                                "daily": {"enabled": False, "deadline": "10:00", "awayUntil": None, "consentBy": None,
+                                          "consentAt": None, "today": None}})
 
     def test_existing_home_of_own_group(self):
         home_id = self.setup(self.a)

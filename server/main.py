@@ -37,6 +37,7 @@ import care
 import manual_falls
 import prevention
 import followups
+import daily_check
 import incidents
 import injury
 import legacy_devices
@@ -201,6 +202,7 @@ def _timeout_watcher(stop):
                 background.run_each([
                     ("사고 시간", lambda: incidents.tick(conn)),
                     ("낙상 뒤 확인", lambda: followups.tick(conn)),
+                    ("하루 첫 모습 확인", lambda: daily_check.tick(conn)),
                     ("기기 상태", lambda: devices.watch(conn, started)),
                     ("문자", lambda: alerts.process_due(conn, SMS_SENDER, incidents.now_ms())),
                     ("텔레그램", lambda: alerts.process_telegram_due(conn, TELEGRAM_CHANNEL, incidents.now_ms())),
@@ -1565,6 +1567,40 @@ def api_v2_prevent_cheer(body: CheerBody, request: Request):
     return _record_action(request, prevention.cheer, body.to, body.week)
 
 
+# ---- 하루 첫 모습 확인 (daily_check.py, 9단계): 본인·가족 모두 설정, 본인 동의 후 시작 ----
+class DailySettingsBody(BaseModel):
+    enabled: Any = None
+    deadline: Any = None      # "HH:MM"
+
+
+class DailyAwayBody(BaseModel):
+    until: Any = None         # "YYYY-MM-DD" 또는 null (풀기)
+
+
+class DailyConsentBody(BaseModel):
+    agree: Any = None
+
+
+@app.put("/api/v2/homes/{home_id}/daily-check")
+def api_v2_daily_settings(home_id: str, body: DailySettingsBody, request: Request):
+    return _record_action(request, lambda conn, uid: daily_check.set_settings(conn, uid, home_id, body.enabled, body.deadline))
+
+
+@app.post("/api/v2/homes/{home_id}/daily-check/away")
+def api_v2_daily_away(home_id: str, body: DailyAwayBody, request: Request):
+    return _record_action(request, lambda conn, uid: daily_check.set_away(conn, uid, home_id, body.until))
+
+
+@app.post("/api/v2/homes/{home_id}/daily-check/consent")
+def api_v2_daily_consent(home_id: str, body: DailyConsentBody, request: Request):
+    return _record_action(request, lambda conn, uid: daily_check.consent(conn, uid, home_id, body.agree))
+
+
+@app.post("/api/v2/homes/{home_id}/daily-check/ok")
+def api_v2_daily_ok(home_id: str, request: Request):
+    return _record_action(request, lambda conn, uid: daily_check.answer(conn, uid, home_id))
+
+
 # ---- 진료용 기록: 카메라가 놓친 낙상·넘어질 뻔함 직접 추가 (manual_falls.py, 7단계) ----
 @app.post("/api/v2/manual-falls")
 def api_v2_manual_fall_add(body: dict, request: Request):
@@ -1630,6 +1666,7 @@ class DeviceHeartbeatBody(BaseModel):
     batteryPercent: Any = None
     charging: Any = None
     hot: Any = None
+    firstSeenAt: Any = None   # 하루 첫 모습 확인: 오늘 처음 사람을 본 시각 (ms, daily_check.py)
 
 
 class DeviceFallBody(BaseModel):
@@ -1682,7 +1719,16 @@ def api_v2_device_heartbeat(body: DeviceHeartbeatBody, request: Request):
         device = devices.authenticate(conn, request.headers.get("authorization"))
         health = {"battery": body.batteryPercent, "charging": body.charging, "hot": body.hot}
         return JSONResponse(devices.heartbeat(conn, device, body.cameraOk, body.appVersion, health=health,
-                                              posture_report=body.posture), headers=NO_STORE)
+                                              posture_report=body.posture, first_seen_at=body.firstSeenAt),
+                            headers=NO_STORE)
+
+
+@app.post("/api/v2/device/daily/answer")
+def api_v2_device_daily_answer(request: Request):
+    # 하루 첫 모습 확인: 감지 폰에서 "네, 괜찮아요" (기기 토큰, 그 집만)
+    with db.session(DB_PATH) as conn:
+        device = devices.authenticate(conn, request.headers.get("authorization"))
+        return JSONResponse(daily_check.device_answer(conn, device), headers=NO_STORE)
 
 
 class DeviceEnabledBody(BaseModel):

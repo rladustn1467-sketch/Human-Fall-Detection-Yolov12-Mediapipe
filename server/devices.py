@@ -217,7 +217,7 @@ def _clean_health(health):
     return battery, flag(health.get("charging")), flag(health.get("hot"))
 
 
-def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None, posture_report=None):
+def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None, posture_report=None, first_seen_at=None):
     """Status signal. Returns what the device must follow: detection on/off, location, signal interval.
     While an incident is open in its home the device is asked for a signal every 10 s with a posture summary
     (posture.py, 4단계); the summary is stored only then, and only from a device that is detecting."""
@@ -237,10 +237,13 @@ def heartbeat(conn, device, camera_ok, app_version=None, now=None, health=None, 
         if incident_id and report and device["enabled"]:
             posture_mod.record_in_transaction(conn, incident_id, device["id"], report["posture"] if camera_ok else "unknown",
                                               report["persons"], now)
+        import daily_check   # 하루 첫 모습 확인: 오늘 처음 사람을 본 시각만 (9단계)
+        daily_check.report_seen(conn, device, first_seen_at, now)
     import followups   # 낙상 뒤 확인: 감지 전용 공기계가 답할 수 있는 확인 (5-2단계)
     return {"enabled": bool(device["enabled"]), "location": device["location"],
             "heartbeatSeconds": posture_mod.REPORT_SECONDS if incident_id else HEARTBEAT_SECONDS,
-            "postureReport": bool(incident_id), "followupDue": followups.device_due(conn, device)}
+            "postureReport": bool(incident_id), "followupDue": followups.device_due(conn, device),
+            "dailyAsk": daily_check.device_ask(conn, device, now)}
 
 
 def set_enabled_by_device(conn, device, enabled, now=None):

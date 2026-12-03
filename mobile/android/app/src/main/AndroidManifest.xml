@@ -63,6 +63,16 @@
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:exported="false" />
+        <!-- 하루 첫 모습 확인 (9단계): 정한 시각까지 모습이 없으면 '잘 지내세요?'. 잠금 화면 위에 이 화면만 -->
+        <activity
+            android:name=".detect.DailyCheckActivity"
+            android:label="하루 안부 확인"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:exported="false" />
         <!-- 부상 질문 알림의 네·아니요 버튼 (앱 안에서만 보냄) -->
         <receiver android:name=".detect.FallAnswerReceiver" android:exported="false" />
 

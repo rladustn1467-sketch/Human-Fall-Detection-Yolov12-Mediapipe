@@ -17,6 +17,8 @@
 | `run_voice_emulator.py` | 서버 venv, 켜진 에뮬레이터, debug APK, UR Fall 누운 사진(저장소 밖) | 감지 폰 질문 화면의 음성: 질문 읽어 주기(한국어 음성이 있을 때), 들은 말 '아니요' → 답 저장, 못 알아들으면 한 번 더 → 버튼, '도와줘' → 도움 요청·가족 알림, 낙상 뒤 확인에서 '네', '도와 주세요' 버튼, 마이크 허용 버튼. 에뮬레이터에는 사람 목소리가 없어 debug 전용 신호가 인식기가 들은 글을 대신함 (실제 목소리 인식은 실제 폰에서) |
 | `run_record.py` | 서버 venv, Node, Chrome | 진료용 기록: 12개월 넘어짐 수(감지 + 직접 추가)와 넘어질 뻔함, 세계 낙상 지침 고위험 기준(예/확인 안 됨/앱에서 묻지 않음, 보는 사람에게 보이는 정보만), 사고마다 자세 기록과 '1시간 넘게 못 일어남'의 근거, 의사에게 물어볼 것, 진단이 아니라는 맺음, 직접 추가·지우기 (인쇄 버튼은 누르지 않음) |
 | `run_prevent.py` | 서버 venv, Node, Chrome | 예방 탭: 나의 점검(CDC 12문항, 1·2번 2점, 4점 이상 → 의사와 이야기, 항목별 안내), 30초 의자 일어서기 타이머와 나이·성별 기준, 4단계 균형 검사, 위험 신호 → 운동 전 의사 상담·기초군 권유, 질병관리청 운동 연결, 주 3회 운동 기록, 가족은 운동한 날만 보고 응원(점검 결과는 못 봄), 집 안 점검 21문항 |
+| `run_daily.py` | 서버 venv, Node, Chrome | 하루 첫 모습 확인: 가족이 켜면 본인 동의 카드 → 동의, 첫 모습 시각이 집 카드에, 모습이 없으면 본인 홈에 '잘 지내세요?', 30분 뒤 가족에게 '아직 오늘 모습이 확인되지 않았어요'와 '안부를 확인했어요', 확인 시각·외출 변경과 누가 바꿨는지 알림, 동의 철회 |
+| `run_daily_emulator.py` | 서버 venv, 켜진 에뮬레이터, debug APK, UR Fall 사진 | 하루 첫 모습 확인 감지 폰: 잠금 위 '잘 지내세요?' 화면(이름 없음), 음성 '네'로 답함, 묻는 중에 사람이 보이면 첫 모습을 바로 보내고 화면이 저절로 닫힘 (시험용 PIN 1234를 걸었다가 지움) |
 | `run_print_emulator.py` | 서버 venv, 켜진 에뮬레이터, debug APK | 앱의 'PDF로 저장·인쇄'가 안드로이드 인쇄 화면을 엶 (저장·인쇄는 하지 않고 돌아옴) |
 | `run_posture.py` | 서버 venv, Node, Chrome | 사고 중 자세 (가짜 감지 폰은 HTTP 로만): '누운 자세 확인', '낙상 자세 아님'은 보이지 않고 '현재 상태 미확인 · 마지막 누운 자세 확인', 사람을 못 찾음, 여러 사람, '기립 상태 미확인', 사고 기록의 누운 자세 확인 때 |
 | `run_posture_emulator.py` | 서버 venv, 켜진 에뮬레이터, debug APK, UR Fall 누운 사진(저장소 밖) | 실제 앱의 자세 보고: 낙상 전에는 안 보냄, 낙상 직후 10초 간격 시작, 누운 자세 보고, 앱이 멈추면 20초 뒤 미확인, 사고가 끝나면 보고를 멈춤 (상태 신호 간격을 시험용으로 바꾸지 않음) |
@@ -43,6 +45,8 @@ python tools\e2e\run_followup_emulator.py
 python tools\e2e\run_voice_emulator.py
 python tools\e2e\run_record.py
 python tools\e2e\run_print_emulator.py
+python tools\e2e\run_daily.py
+python tools\e2e\run_daily_emulator.py
 python tools\e2e\run_prevent.py
 python tools\e2e\run_posture_emulator.py
 python tools\e2e\run_location.py

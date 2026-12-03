@@ -645,6 +645,11 @@
       async logExercise(day, program) { applyServer(await API.logExercise(day, program)); },
       async deleteExercise(id) { applyServer(await API.deleteExercise(id)); },
       async cheer(to, week) { applyServer(await API.cheer(to, week)); },
+      /* 하루 첫 모습 확인 (daily.js, daily_check.py) */
+      async dailySettings(homeId, enabled, deadline) { applyServer(await API.dailySettings(homeId, enabled, deadline)); },
+      async dailyAway(homeId, until) { applyServer(await API.dailyAway(homeId, until)); },
+      async dailyConsent(homeId, agree) { applyServer(await API.dailyConsent(homeId, agree)); },
+      async dailyOk(homeId) { applyServer(await API.dailyOk(homeId)); },
       /* 진료용 기록의 직접 추가한 낙상 (record.js, manual_falls.py) */
       async addManualFall(body) { applyServer(await API.addManualFall(body)); },
       async deleteManualFall(id) { applyServer(await API.deleteManualFall(id)); },

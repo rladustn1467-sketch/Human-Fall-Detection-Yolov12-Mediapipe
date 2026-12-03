@@ -91,6 +91,8 @@ def main():
             adb("shell", "am", "force-stop", PKG)   # 감지 폰이 멈춤 (보고가 끊김)
             check("보고가 끊기면 20초 뒤 '현재 상태 미확인'", wait(lambda: posture_of(b).get("current") == "unknown", 40, 3), posture_of(b))
             check("마지막 누운 자세 시각은 남음", bool(posture_of(b).get("lastLyingAt")))
+            # 가족은 60초 알림 뒤에만 맡을 수 있음: 그때까지 기다림 (2026-12-03 시험이 60초 직전에 눌러 409, 기대값은 그대로)
+            wait(lambda: (open_incident(b) or {}).get("status") != "detected", 60, 2)
             inc = open_incident(b)
             st1 = b.call("POST", f"/api/v2/incidents/{inc['id']}/take-over")[0]
             st2 = b.call("POST", f"/api/v2/incidents/{inc['id']}/close")[0]

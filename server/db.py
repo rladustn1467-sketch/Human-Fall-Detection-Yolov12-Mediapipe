@@ -763,6 +763,67 @@ MIGRATIONS = [
         "ALTER TABLE prevent_entries_new RENAME TO prevent_entries",
         "CREATE INDEX prevent_entries_user ON prevent_entries (user_id, at)",
     ]),
+    (28, "하루 첫 모습 확인: 집 설정(켜기·확인 시각·외출·본인 동의), 날마다 첫 모습과 확인 단계, 알림 종류 (daily_check.py, 9단계)", [
+        """CREATE TABLE home_daily_check (
+               home_id     TEXT PRIMARY KEY REFERENCES homes(id) ON DELETE CASCADE,
+               enabled     INTEGER NOT NULL DEFAULT 0,
+               deadline    INTEGER NOT NULL DEFAULT 600,          -- 분 (600 = 오전 10시)
+               away_until  TEXT,                                  -- 외출·입원 끝나는 날 (그날까지 쉼)
+               consent_by  TEXT REFERENCES users(id) ON DELETE SET NULL,   -- 동의한 본인 (없으면 시작 안 함)
+               consent_at  INTEGER,
+               enabled_at  INTEGER,
+               updated_by  TEXT,
+               updated_at  INTEGER NOT NULL
+           )""",
+        # 집·날짜(한국)마다 하나. 첫 모습 시각만 (영상 없음)
+        """CREATE TABLE daily_sightings (
+               home_id             TEXT NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+               day                 TEXT NOT NULL,
+               first_seen_at       INTEGER,
+               seen_device         TEXT,
+               state               TEXT NOT NULL CHECK (state IN ('asking', 'alerted', 'ok', 'skipped')),
+               skip_reason         TEXT CHECK (skip_reason IS NULL OR skip_reason IN ('away', 'device', 'late_start')),
+               ask_at              INTEGER,
+               alerted_at          INTEGER,
+               answered_at         INTEGER,
+               answered_by         TEXT,
+               answered_on         TEXT CHECK (answered_on IS NULL OR answered_on IN ('detector_phone', 'own_phone', 'family_phone')),
+               seen_after_alert_at INTEGER,
+               PRIMARY KEY (home_id, day)
+           )""",
+        # 휴대폰 알림 종류에 하루 확인 알림을 더함 (24번과 같은 방법으로 표를 다시 만듦, 기록은 그대로)
+        "ALTER TABLE push_deliveries RENAME TO push_deliveries_v27",
+        """CREATE TABLE push_deliveries (
+               id              INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id     TEXT REFERENCES incidents(id) ON DELETE CASCADE,
+               group_id        TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+               user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind            TEXT NOT NULL DEFAULT 'detected'
+                               CHECK (kind IN ('detected', 'family_alert', 'help', 'redetected', 'checking_reminder',
+                                               'reported', 'auto_reported',
+                                               'device_problem', 'device_back', 'device_low_battery',
+                                               'followup_due', 'followup_reminder', 'followup_missed', 'followup_now',
+                                               'followup_today', 'followup_symptom',
+                                               'daily_ask', 'daily_missed', 'daily_seen')),
+               n               INTEGER NOT NULL DEFAULT 0,
+               status          TEXT NOT NULL CHECK (status IN ('pending', 'retry', 'sent', 'simulated', 'no_token',
+                                                               'skipped', 'failed')),
+               provider        TEXT,
+               attempts        INTEGER NOT NULL DEFAULT 0,
+               next_attempt_at INTEGER,
+               sent_count      INTEGER NOT NULL DEFAULT 0,
+               last_error      TEXT,
+               created_at      INTEGER NOT NULL,
+               updated_at      INTEGER NOT NULL,
+               UNIQUE (incident_id, user_id, kind, n)
+           )""",
+        """INSERT INTO push_deliveries (id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                                       next_attempt_at, sent_count, last_error, created_at, updated_at)
+           SELECT id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                  next_attempt_at, sent_count, last_error, created_at, updated_at FROM push_deliveries_v27""",
+        "DROP TABLE push_deliveries_v27",
+        "CREATE INDEX push_deliveries_due ON push_deliveries (status, next_attempt_at)",
+    ]),
 ]
 
 BUSY_TIMEOUT_MS = 10_000  # 다른 스레드가 쓰는 중이면 이 시간까지 기다림

@@ -930,3 +930,17 @@ ul.timeline { padding-left: 22px; }
 @media (prefers-reduced-motion: reduce) {
   .cam__person--sway, .cam__person--breathe, .cam__grain, .dm-radar i, .cam__live i, .watch-banner > i:first-child { animation: none; }
 }
+
+/* 하루 첫 모습 확인 (daily.js) */
+.dl-line { display: flex; gap: 8px; align-items: center; margin: 0 16px 10px; padding: 8px 12px; border-radius: 12px; font-size: 14px; background: var(--surface, #f3f1ec); color: var(--ink-2); }
+.dl-line--ok { color: #1f6b3a; background: #e8f4ec; }
+.dl-line--ask { color: #7a5a00; background: #fff6dc; }
+.dl-line--warn { color: #8a1c12; background: #fdecea; font-weight: 700; }
+.dl-card { display: flex; gap: 12px; padding: 16px; border-radius: 18px; background: var(--bg-card, #fff); border: 1px solid var(--line); margin-bottom: 12px; }
+.dl-card--ask { border-color: #f0c64a; background: #fffaf0; }
+.dl-card--warn { border-color: #e8a29a; background: #fff6f5; }
+.dl-card__ic { font-size: 22px; color: var(--primary-d); margin-top: 2px; }
+.dl-card__body { flex: 1; min-width: 0; }
+.dl-card__body b { display: block; font-size: 16.5px; margin-bottom: 4px; }
+.dl-card__body p { font-size: 14.5px; color: var(--ink-2); margin: 0 0 10px; line-height: 1.5; }
+.dl-select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }

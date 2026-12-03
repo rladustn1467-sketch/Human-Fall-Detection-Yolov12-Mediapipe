@@ -176,6 +176,22 @@ public class DetectionService extends LifecycleService {
     private ScheduledFuture<?> nextBeat;
     /** 사고가 열린 동안 상태 신호에 붙일 자세 요약 (4단계) */
     private final PostureWindow posture = new PostureWindow();
+    /** 하루 첫 모습 확인 (9단계): 오늘 처음 사람을 본 시각만 서버에 보냄 */
+    private FirstSighting sighting;
+
+    private synchronized FirstSighting sighting() {
+        if (sighting == null) {
+            String[] saved = link.savedFirstSeen();
+            long at = -1;
+            try {
+                if (saved != null) at = Long.parseLong(saved[1]);
+            } catch (NumberFormatException ignored) {
+                saved = null;
+            }
+            sighting = new FirstSighting(saved != null ? saved[0] : null, at);
+        }
+        return sighting;
+    }
 
     private synchronized void beatNow() {
         beatIn(0);
@@ -192,8 +208,10 @@ public class DetectionService extends LifecycleService {
         try {
             boolean cameraOk = DetectorRuntime.cameraOk();
             JSONObject seen = posture.take(cameraOk);   // 묻지 않을 때도 비워서 지난 프레임이 쌓이지 않게
-            next = link.heartbeat(cameraOk, DeviceHealth.read(this), link.reportPosture ? seen : null);
+            next = link.heartbeat(cameraOk, DeviceHealth.read(this), link.reportPosture ? seen : null,
+                    sighting().todayAt(System.currentTimeMillis()));
             notifyFollowup();
+            notifyDaily();
             if (heartbeatOverride > 0) next = heartbeatOverride;
             main.post(this::followServer);
         } catch (RuntimeException e) {
@@ -216,6 +234,23 @@ public class DetectionService extends LifecycleService {
         if (id < 0 || id == notifiedFollowup) return;
         notifiedFollowup = id;
         FollowupActivity.notifyDue(this, due.optString("incidentId"), due.optInt("phase"));
+    }
+
+    /** 하루 첫 모습 확인: 서버가 묻기 시작하면 '잘 지내세요?' 화면 (하루 한 번 열고, 서버가 그만 물으면 닫힘) */
+    private String openedDailyDay;
+
+    private void notifyDaily() {
+        boolean ask = link.dailyAsk;
+        DailyCheckActivity.wanted = ask;
+        if (!ask) {
+            if (openedDailyDay != null) DailyCheckActivity.cancel(this);
+            openedDailyDay = null;
+            return;
+        }
+        String today = FirstSighting.dayOf(System.currentTimeMillis());
+        if (today.equals(openedDailyDay)) return;
+        openedDailyDay = today;
+        DailyCheckActivity.open(this);
     }
 
     /** Main thread: camera on/off as the server says; stop when the device was deleted in the app. */
@@ -411,6 +446,11 @@ public class DetectionService extends LifecycleService {
         st.lastAnalyzedAt = System.currentTimeMillis();
         st.persons = s.persons;
         posture.add(s.persons, s.posture);
+        long seenNow = System.currentTimeMillis();
+        if (sighting().add(s.persons, seenNow)) {   // 오늘 처음 사람을 봄 → 저장하고 바로 알림 (묻는 중이면 서버가 멈춤)
+            link.saveFirstSeen(sighting.day(), sighting.todayAt(seenNow));
+            beatNow();
+        }
         if (s.setup != null) {
             st.setup = s.setup;
             st.preview = s.preview;

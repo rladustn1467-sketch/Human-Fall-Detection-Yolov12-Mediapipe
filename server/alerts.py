@@ -52,6 +52,10 @@ NOTIF_TEXT = {
     "followup_today": "{home}: 낙상 뒤 확인에서 오늘 진료를 권하는 답이 있었어요",
     "followup_symptom": "{home}: {name}님이 낙상 뒤 '증상이 생겼어요'를 눌렀어요. 바로 확인해 주세요",
     "home_changed": "{home}: {name}님이 {loc}",
+    # 하루 첫 모습 확인 (daily_check.py)
+    "daily_consent": "{home}: {name}님이 '하루 첫 모습 확인'을 켜려고 해요. 동의해 주시면 시작돼요",
+    "daily_missed": "{home}: 아직 오늘 모습이 확인되지 않았어요. 전화로 안부를 여쭤 보세요",
+    "daily_seen": "{home}: {loc}",
 }
 # 문자 문장 (이름·건강 정보·주소는 넣지 않음)
 SMS_TEXT = {

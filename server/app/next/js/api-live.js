@@ -115,6 +115,10 @@
     async deleteExercise(id) { return remember(await call('DELETE', `/api/v2/prevention/exercise/${encodeURIComponent(id)}`)); },
     async cheer(to, week) { return remember(await call('POST', '/api/v2/prevention/cheer', { to, week })); },
     /* 진료용 기록: 카메라가 놓친 낙상·넘어질 뻔함 (manual_falls.py) */
+    async dailySettings(homeId, enabled, deadline) { return remember(await call('PUT', `/api/v2/homes/${encodeURIComponent(homeId)}/daily-check`, { enabled, deadline })); },
+    async dailyAway(homeId, until) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/daily-check/away`, { until })); },
+    async dailyConsent(homeId, agree) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/daily-check/consent`, { agree })); },
+    async dailyOk(homeId) { return remember(await call('POST', `/api/v2/homes/${encodeURIComponent(homeId)}/daily-check/ok`, {})); },
     async addManualFall(body) { return remember(await call('POST', '/api/v2/manual-falls', body)); },
     async deleteManualFall(id) { return remember(await call('DELETE', `/api/v2/manual-falls/${encodeURIComponent(id)}`)); },
     async setConsent(kind, granted) { return remember(await call('POST', '/api/v2/me/consents', { kind, granted: !!granted })); },

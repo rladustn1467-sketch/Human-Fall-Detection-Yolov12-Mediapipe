@@ -62,7 +62,13 @@ PUSH_TEXT = {
     "followup_now": "낙상 뒤 확인에서 바로 확인이 필요한 답이 있어요.",
     "followup_today": "낙상 뒤 확인에서 진료를 권하는 답이 있어요.",
     "followup_symptom": "낙상 뒤 '증상이 생겼어요'를 눌렀어요. 바로 확인해 주세요.",
+    # 하루 첫 모습 확인 (daily_check.py). 보통 알림 (낙상 경보와 다른 채널, 사용자 결정 2026-11-23)
+    "daily_ask": "잘 지내세요? 괜찮으시면 앱에서 '괜찮아요'를 눌러 주세요.",
+    "daily_missed": "아직 오늘 모습이 확인되지 않았어요. 전화로 안부를 여쭤 보세요.",
+    "daily_seen": "오늘 모습이 확인됐어요.",
 }
+DAILY_KINDS = ("daily_ask", "daily_missed", "daily_seen")
+DAILY_CHANNEL_ID = "daily_notice"          # 앱의 보통 알림 채널 (PushChannels.java)
 CHANNEL_ID = "fall_alert"                  # 앱(mobile/)의 긴급 알림 채널과 같은 이름
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_MS = (30_000, 120_000)
@@ -134,10 +140,15 @@ def message(token, incident_id, dev=False, kind="detected"):
     title = ("[개발 시험] " if dev else "") + TITLE
     notification = {"channel_id": CHANNEL_ID, "visibility": "PUBLIC", "notification_priority": "PRIORITY_MAX",
                     "default_sound": True, "default_vibrate_timings": True}
+    if kind in DAILY_KINDS:   # 하루 첫 모습 확인: 보통 알림 (낙상 경보처럼 크게 울리지 않음)
+        notification.update(channel_id=DAILY_CHANNEL_ID, notification_priority="PRIORITY_DEFAULT")
     data = {"kind": "fall", "step": kind}
     if incident_id:   # 감지 기기 알림에는 사고가 없음 (누르면 앱만 열림)
         notification["tag"] = incident_id
         data["incidentId"] = incident_id
+    elif kind in DAILY_KINDS:
+        notification["tag"] = "daily"
+        data["kind"] = "daily"
     else:
         notification["tag"] = "device"
         data["kind"] = "device"

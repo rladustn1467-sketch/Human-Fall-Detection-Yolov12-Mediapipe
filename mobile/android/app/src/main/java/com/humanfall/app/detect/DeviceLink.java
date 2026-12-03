@@ -302,10 +302,13 @@ public final class DeviceLink {
     public volatile boolean reportPosture;
     /** 서버가 알려 준 지금 답할 낙상 뒤 확인 {incidentId, followupId, phase} (5-2단계). 없으면 null */
     public volatile JSONObject followupDue;
+    /** 하루 첫 모습 확인 (9단계): 서버가 '잘 지내세요?'를 물어 달라고 함 (상태 신호 응답에만 있음) */
+    public volatile boolean dailyAsk;
 
     private void applyAnswer(JSONObject body) {
         if (body.has("postureReport")) reportPosture = body.optBoolean("postureReport", false);
         if (body.has("postureReport")) followupDue = body.optJSONObject("followupDue");   // 상태 신호 응답에만 있음
+        if (body.has("postureReport")) dailyAsk = body.optBoolean("dailyAsk", false);
         // 서버의 켜짐/꺼짐은 따르지 않음 (감지는 이 기기에서만 켜고 끔). 다르면 이 기기의 값을 서버에 다시 알림
         if (body.has("enabled") && body.optBoolean("enabled", true) != enabled) syncToSend = true;
         String loc = body.optString("location", "");
@@ -347,6 +350,11 @@ public final class DeviceLink {
 
     /** posture: PostureWindow summary, only while an incident is open (null = not asked). */
     public int heartbeat(boolean cameraOk, Health health, JSONObject posture) {
+        return heartbeat(cameraOk, health, posture, -1);
+    }
+
+    /** firstSeenAt: 하루 첫 모습 확인 — today's first sighting time (ms), -1 = not seen today. */
+    public int heartbeat(boolean cameraOk, Health health, JSONObject posture, long firstSeenAt) {
         String token = token();
         if (token == null) return DEFAULT_HEARTBEAT_SECONDS;
         Response r;
@@ -360,6 +368,7 @@ public final class DeviceLink {
                 body.put("hot", health.hot);
             }
             if (posture != null) body.put("posture", posture);
+            if (firstSeenAt > 0) body.put("firstSeenAt", firstSeenAt);
             r = post(base(), "/api/v2/device/heartbeat", body, token);
         } catch (IOException | JSONException e) {
             logFailure("상태 신호", e);
@@ -524,6 +533,27 @@ public final class DeviceLink {
             throw new IOException(e);
         }
         return injuryCall("/api/v2/device/followup/answer", body);
+    }
+
+    // ---- 하루 첫 모습 확인 (9단계, 서버 daily_check.py) ----
+    /** "네, 괜찮아요" on this phone. */
+    public JSONObject dailyAnswer() throws Revoked, IOException {
+        JSONObject r = injuryCall("/api/v2/device/daily/answer", new JSONObject());
+        if (r.has("error")) throw new IOException("daily " + r.optInt("error"));
+        return r;
+    }
+
+    /** Today's first sighting kept on this phone (survives an app restart): {day, at} or null. */
+    public String[] savedFirstSeen() {
+        String day = store.get("first_seen_day"), at = store.get("first_seen_at");
+        return day == null || at == null ? null : new String[]{day, at};
+    }
+
+    public void saveFirstSeen(String day, long at) {
+        Map<String, String> v = new HashMap<>();
+        v.put("first_seen_day", day);
+        v.put("first_seen_at", Long.toString(at));
+        store.putAll(v);
     }
 
     /** '도와 주세요' 버튼·음성 '도와줘' (6단계): 넘어진 직후면 사고의 도움 요청, 낙상 뒤 확인이면 가족에게 알림 */

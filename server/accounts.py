@@ -401,6 +401,8 @@ def _leave(conn, user_id, group_id):
     manual_falls.forget_in_transaction(conn, user_id)
     import prevention   # 예방 탭 점검·운동 기록 (8단계)
     prevention.forget_in_transaction(conn, user_id)
+    import daily_check   # 하루 첫 모습 확인: 본인 동의가 끝나면 그 집의 확인도 멈춤 (9단계)
+    daily_check.forget(conn, user_id)
     _delete_group_if_empty(conn, group_id)
 
 
@@ -589,6 +591,10 @@ def state_for(conn, user_id, now=None):
                                 [h["id"] for h in homes]):
             access.setdefault(row["home_id"], {})[row["kind"]] = row["method"]
     state["homes"] = [_home(h, codes.get(h["id"]), access.get(h["id"]), admins.get(h["id"])) for h in homes]
+    import daily_check   # 하루 첫 모습 확인: 설정과 오늘 상태 (그룹 모두 봄, 9단계)
+    daily = daily_check.state_part(conn, [h["id"] for h in homes])
+    for h in state["homes"]:
+        h["daily"] = daily[h["id"]]
     # 낙상 사고와 내 알림 (incidents.py, alerts.py). incidents 가 이 모듈을 쓰므로 함수 안에서 불러옴
     import incidents
     state["incidents"], state["notifs"] = incidents.state_part(conn, user_id, me["group_id"])
