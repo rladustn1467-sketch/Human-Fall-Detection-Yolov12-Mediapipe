@@ -50,14 +50,14 @@
   on('settings.detector', () => FD.DeviceConnect.self.start());
   on('settings.profile', () => R.go('/settings/profile'));
   on('settings.password', () => openSheet({ title: '비밀번호 변경', html: `
-    ${field({ id: 'pc-cur', label: '지금 비밀번호', type: 'password', autocomplete: 'current-password', maxlength: 64 })}
-    ${field({ id: 'pc-new', label: '새 비밀번호', type: 'password', autocomplete: 'new-password', maxlength: 64, hint: '8자 이상, 영문과 숫자를 함께 써 주세요' })}
+    ${field({ id: 'pc-cur', label: '현재 비밀번호', type: 'password', autocomplete: 'current-password', maxlength: 64 })}
+    ${field({ id: 'pc-new', label: '새 비밀번호', type: 'password', autocomplete: 'new-password', maxlength: 64, hint: '8자 이상, 영문과 숫자를 모두 넣어 주세요.' })}
     ${field({ id: 'pc-new2', label: '새 비밀번호 확인', type: 'password', autocomplete: 'new-password', maxlength: 64 })}
     <p class="row__sub" style="margin:6px 0 12px">바꾸면 다른 기기에서는 다시 로그인해야 해요.</p>
     <button class="btn btn--primary btn--lg btn--block" data-action="pc.submit">변경</button>` }));
   on('pc.submit', async el => {
     const v = id => document.getElementById(id).value;   // 비밀번호는 공백 포함 그대로
-    if (!v('pc-cur')) { setError('pc-cur', '지금 비밀번호를 입력해 주세요.'); return; }
+    if (!v('pc-cur')) { setError('pc-cur', '현재 비밀번호를 입력해 주세요.'); return; }
     if (v('pc-new') !== v('pc-new2')) { setError('pc-new2', '새 비밀번호가 서로 달라요. 다시 확인해 주세요.'); return; }
     try {
       await UI.busy(el, () => Act.changePassword(v('pc-cur'), v('pc-new')));
@@ -207,7 +207,7 @@
     FD.Onboarding.resetDraft();
     R.go('/ob/login', { replace: true });
     if (stop.self) UI.toast(stop.serverUpdated ? '로그아웃했어요. 이 휴대폰의 감지를 멈췄어요.'
-      : '로그아웃했어요. 이 휴대폰의 감지를 멈췄어요 (서버에는 연결되면 알려요).', 'ok');
+      : '로그아웃했어요. 이 휴대폰의 감지를 멈췄어요 (인터넷이 연결되면 가족 화면에도 반영돼요).', 'ok');
   });
 
   /* ---------------- S-09 회원 탈퇴 ---------------- */

@@ -824,6 +824,42 @@ MIGRATIONS = [
         "DROP TABLE push_deliveries_v27",
         "CREATE INDEX push_deliveries_due ON push_deliveries (status, next_attempt_at)",
     ]),
+    (29, "낙상 알림 안전장치: 잘못 감지 기록, 조용히 끝난 낙상 요약·오래 끝나지 않은 확인·잘못 감지 알림 종류 (UX 점검 2026-12-04)", [
+        "ALTER TABLE incidents ADD COLUMN false_alarm_by TEXT",
+        "ALTER TABLE incidents ADD COLUMN false_alarm_at INTEGER",
+        "ALTER TABLE push_deliveries RENAME TO push_deliveries_v28",
+        """CREATE TABLE push_deliveries (
+               id              INTEGER PRIMARY KEY AUTOINCREMENT,
+               incident_id     TEXT REFERENCES incidents(id) ON DELETE CASCADE,
+               group_id        TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+               user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+               kind            TEXT NOT NULL DEFAULT 'detected'
+                               CHECK (kind IN ('detected', 'family_alert', 'help', 'redetected', 'checking_reminder',
+                                               'reported', 'auto_reported',
+                                               'device_problem', 'device_back', 'device_low_battery',
+                                               'followup_due', 'followup_reminder', 'followup_missed', 'followup_now',
+                                               'followup_today', 'followup_symptom',
+                                               'daily_ask', 'daily_missed', 'daily_seen',
+                                               'fall_summary', 'checking_stale', 'false_alarm')),
+               n               INTEGER NOT NULL DEFAULT 0,
+               status          TEXT NOT NULL CHECK (status IN ('pending', 'retry', 'sent', 'simulated', 'no_token',
+                                                               'skipped', 'failed')),
+               provider        TEXT,
+               attempts        INTEGER NOT NULL DEFAULT 0,
+               next_attempt_at INTEGER,
+               sent_count      INTEGER NOT NULL DEFAULT 0,
+               last_error      TEXT,
+               created_at      INTEGER NOT NULL,
+               updated_at      INTEGER NOT NULL,
+               UNIQUE (incident_id, user_id, kind, n)
+           )""",
+        """INSERT INTO push_deliveries (id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                                       next_attempt_at, sent_count, last_error, created_at, updated_at)
+           SELECT id, incident_id, group_id, user_id, kind, n, status, provider, attempts,
+                  next_attempt_at, sent_count, last_error, created_at, updated_at FROM push_deliveries_v28""",
+        "DROP TABLE push_deliveries_v28",
+        "CREATE INDEX push_deliveries_due ON push_deliveries (status, next_attempt_at)",
+    ]),
 ]
 
 BUSY_TIMEOUT_MS = 10_000  # 다른 스레드가 쓰는 중이면 이 시간까지 기다림

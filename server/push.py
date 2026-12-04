@@ -66,8 +66,12 @@ PUSH_TEXT = {
     "daily_ask": "잘 지내세요? 괜찮으시면 앱에서 '괜찮아요'를 눌러 주세요.",
     "daily_missed": "아직 오늘 모습이 확인되지 않았어요. 전화로 안부를 여쭤 보세요.",
     "daily_seen": "오늘 모습이 확인됐어요.",
+    # UX 점검 2026-12-04: 조용히 끝난 낙상 요약(보통), 오래 끝나지 않은 확인(긴급), 잘못 감지(보통)
+    "fall_summary": "낙상이 감지됐지만 본인이 괜찮다고 답했어요. 안부를 여쭤 보세요.",
+    "checking_stale": "확인을 맡은 지 15분이 지났지만 아직 끝나지 않았어요. 확인해 주세요.",
+    "false_alarm": "잘못 감지된 낙상 알림이라 끝났어요.",
 }
-DAILY_KINDS = ("daily_ask", "daily_missed", "daily_seen")
+DAILY_KINDS = ("daily_ask", "daily_missed", "daily_seen", "fall_summary", "false_alarm")   # 보통 알림 채널로 보내는 종류
 DAILY_CHANNEL_ID = "daily_notice"          # 앱의 보통 알림 채널 (PushChannels.java)
 CHANNEL_ID = "fall_alert"                  # 앱(mobile/)의 긴급 알림 채널과 같은 이름
 MAX_ATTEMPTS = 3

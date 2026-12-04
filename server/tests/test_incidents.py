@@ -139,8 +139,9 @@ class TimeTest(IncidentTestBase):
         incidents.tick(self.conn, T + 600 * S)                             # 꺼져 있다가 늦게 처리
         v = self.view(self.b, iid)
         self.assertEqual((v["status"], v["familyNotifiedAt"], v["reportedAt"]), ("reported", T + 60 * S, T + 240 * S))
-        self.assertTrue(v["log"][1]["text"].endswith("(서버가 늦게 처리했어요)"))
-        self.assertTrue(v["log"][2]["text"].endswith("(서버가 늦게 처리했어요)"))
+        # 2026-12-04 의도한 변경 (UX 점검 3-4): 내부 표현 '서버' 대신
+        self.assertTrue(v["log"][1]["text"].endswith("(알림이 늦게 처리됐어요)"))
+        self.assertTrue(v["log"][2]["text"].endswith("(알림이 늦게 처리됐어요)"))
 
     def test_help_deadline_is_first_request_plus_180s(self):
         iid = self.fall()
@@ -186,7 +187,7 @@ class ActionTest(IncidentTestBase):
         self.assertEqual((v["status"], v["result"], v["closedBy"], v["response"], v["reportKind"]),
                          ("closed", "self", self.a, "within60", None))
         self.assertEqual(v["log"][-1]["text"], "가족에이님이 부상 확인을 마쳐 사고가 종료됐어요")
-        self.assertEqual(self.kinds(self.b), [])                             # 가족 알림 전이면 가족에게 알리지 않음
+        self.assertEqual(self.kinds(self.b), ["quiet_closed"])  # 2026-12-04 의도한 변경 (UX 점검 필4·필5): 가족 알림 전에 끝나도 가족에게 요약 알림
         err = self.assertAccountError(409, incidents.self_ok, self.conn, self.a, iid, now=T + 41 * S)
         self.assertEqual(err.message, "이미 신고되었거나 종료된 사고예요.")
 
@@ -207,8 +208,9 @@ class ActionTest(IncidentTestBase):
         incidents.close_checked(self.conn, self.b, iid, now=T + 80 * S)
         v = self.view(self.d, iid)
         self.assertEqual((v["status"], v["result"], v["closedBy"]), ("closed", "family", self.b))
-        self.assertEqual(self.kinds(self.d), ["family_alert", "checked", "closed"])
-        self.assertEqual(self.kinds(self.a), ["checked", "closed"])
+        # 위 tick(T+999초)은 맡은 지 15분이 지난 때라 다른 가족에게 '아직 끝나지 않았어요' 알림이 감
+        self.assertEqual(self.kinds(self.d), ["family_alert", "checked", "closed", "checking_stale"])  # 2026-12-04 의도한 변경 (UX 점검 필4·필5): 15분 알림
+        self.assertEqual(self.kinds(self.a), ["checked", "closed", "checking_stale"])  # 2026-12-04 의도한 변경 (UX 점검 필4·필5): 15분 알림
         self.assertEqual(self.kinds(self.b), ["family_alert"])               # 내가 한 일은 내게 알리지 않음
 
     def test_report_simulation_and_targets(self):

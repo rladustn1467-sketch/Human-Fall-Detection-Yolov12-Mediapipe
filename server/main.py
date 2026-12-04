@@ -1388,6 +1388,12 @@ def api_v2_incident_take_over(incident_id: str, request: Request):
     return _incident_action(request, incidents.take_over, incident_id)
 
 
+@app.post("/api/v2/incidents/{incident_id}/false-alarm")
+def api_v2_incident_false_alarm(incident_id: str, request: Request):
+    # '잘못 감지됐어요' (UX 점검 권1, 2026-12-04)
+    return _incident_action(request, incidents.false_alarm, incident_id)
+
+
 @app.post("/api/v2/incidents/{incident_id}/close")
 def api_v2_incident_close(incident_id: str, request: Request):
     return _incident_action(request, incidents.close_checked, incident_id)

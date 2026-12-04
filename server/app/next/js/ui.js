@@ -112,6 +112,8 @@
   const deviceTypes = () => (FD.MODE === 'live' ? ['phone'] : ['homecam', 'cctv', 'phone']);   // 시험 모드 기기 추가 시트용
   const STATUS_LABEL = { ok: '정상', disconnected: '연결 안 됨', off: '꺼짐' };
   const RESULT_LABEL = { self: '본인 응답', family: '가족 확인', reported: '모의 119 신고', auto_reported: '모의 119 자동 신고' };
+  /* 결과 이름: 잘못 감지로 끝낸 사고(falseAlarm)는 결과와 관계없이 '잘못 감지' */
+  const resultLabel = x => (x && x.falseAlarm === true ? '잘못 감지' : RESULT_LABEL[x && x.result]);
   const RESPONSE_LABEL = { within60: '60초 내 응답', after60: '60초 후 응답', none: '무응답으로 가족 알림' };
   const deviceName = d => `${DEVICE_TYPE[d.type] || '기기'} · ${d.location}`;
   /* 이 휴대폰의 감지 기능 (Android 앱 mobile/ 의 Detector 플러그인): 실제 모드의 Android 앱 안에서만 있음 (브라우저에는 없음) */
@@ -124,7 +126,7 @@
   const DEVICE_PROBLEM = {
     never: '아직 기기에서 상태 신호가 오지 않았어요',
     offline: '기기에서 상태 신호가 오지 않아요',
-    camera: '기기가 카메라가 작동하지 않는다고 알려 왔어요'
+    camera: '감지 기기의 카메라가 작동하지 않아요'
   };
   /* 아이콘: 가는 선의 Lucide 아이콘을 쓰고, 대응하는 모양이 없는 것만 Font Awesome 으로 그림.
      코드의 아이콘 이름은 그대로 Font Awesome 이름을 씀 (이 표에서 바꿔 그림) */
@@ -468,7 +470,7 @@
     addr, pwLabel, SUGGEST_COND, SUGGEST_MED,
     esc, pad, mmss, elapsed, ago, clock, hm24, dateLabel, dateTime, secLabel, age, birthLabel, listLabel, fmtPhone, validPhone, validEmail,
     checkBirth, birthInput, doorCodeProblem, entrance,
-    DEVICE_TYPE, DEVICE_ICON, DEVICE_PROBLEM, deviceTypes, STATUS_LABEL, RESULT_LABEL, RESPONSE_LABEL, deviceName, nativeDetector, ic, avatar, maskPhoto, incidentPhoto, qr,
+    DEVICE_TYPE, DEVICE_ICON, DEVICE_PROBLEM, deviceTypes, STATUS_LABEL, RESULT_LABEL, resultLabel, RESPONSE_LABEL, deviceName, nativeDetector, ic, avatar, maskPhoto, incidentPhoto, qr,
     tagEditor, refreshSheet, on, onInput, tick, toast, openSheet, closeSheet, confirm: confirmBox, field, setError, val, toggle, subHeader, copy, lockBody,
     showError, busy
   };

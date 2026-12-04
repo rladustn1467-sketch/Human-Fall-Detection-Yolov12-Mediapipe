@@ -111,23 +111,9 @@
   R.register('/family/invite', () => {
     const me = Sel.me(); const g = Sel.group(me.groupId);
     return {
-      html: `${UI.subHeader('가족 초대하기')}<div class="page page--tight"><p class="ob__sub" style="margin-top:0">QR코드를 보여주거나 초대 코드를 알려주세요.</p><div id="invite-area"></div></div>`,
-      mount: async root => {
-        let inv;
-        try {
-          inv = await Act.regenInvite(g.id, me.id);   // 초대할 때마다 새 코드 (예전 코드는 쓸 수 없게 됨)
-        } catch (e) { UI.showError(e); return; }
-        if (!inv) return;
-        const link = location.href.split('#')[0] + '#/join?code=' + inv.code;
-        root.querySelector('#invite-area').innerHTML = `<div class="invite-card">
-          ${UI.qr(link, 176)}
-          <p class="label" style="margin-bottom:8px">초대 코드</p>
-          <div class="code-box">${inv.code.split('').map(c => `<span>${esc(c)}</span>`).join('')}</div>
-          <p class="expire">${ic('clock')} 24시간 후 만료돼요 · <span data-left="${inv.expiresAt}"></span></p></div>
-          <div class="btn-pair" style="margin-top:14px"><button class="btn btn--soft" data-action="invite.copy">${ic('copy')} 코드 복사</button><button class="btn btn--soft" data-action="invite.share">${ic('share-nodes')} 공유하기</button></div>
-          <p class="field__hint" style="text-align:center;margin-top:14px">초대할 때마다 새 코드가 만들어져요.</p>`;
-        UI.tick(root);
-      }
+      html: `${UI.subHeader('가족 초대하기')}<div class="page page--tight"><p class="ob__sub" style="margin-top:0">QR코드를 보여 주거나 초대 코드를 알려 주세요.</p><div id="invite-area"></div></div>`,
+      // 지금 코드를 그대로 보여 줌 (없거나 만료됐을 때만 새로 만듦). 새 코드는 '새 코드 만들기'로 (onboarding.js, UX 점검 F5)
+      mount: root => { if (g) return FD.Onboarding.inviteMount(root); }
     };
   }, { parent: '/family' });
 
@@ -161,7 +147,7 @@
           <div class="kv__row"><span class="kv__k">주소</span><span class="kv__v" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="${h.address ? '' : 'muted'}">${esc(UI.addr(h))}</span>${can ? `<button class="link-btn" data-action="addr.edit" data-id="${h.id}">${h.address ? '수정' : '입력'}</button>` : ''}</span></div>
           ${entRow('central')}${entRow('door')}
         </div>
-        <div class="notice notice--lock" style="margin-top:8px">${ic('lock')}<span>비밀번호는 가족에게도 보이지 않아요. 모의 119 신고에는 등록했는지만 표시돼요.</span></div></div>
+        <div class="notice notice--lock" style="margin-top:8px">${ic('lock')}<span>비밀번호는 암호화되어 저장되고 가족에게도 보이지 않아요. 앱은 비밀번호를 등록했는지만 보여 주고, 구급대에 전달하지는 않아요. 위급할 때 들어갈 방법은 따로 준비해 두세요.</span></div></div>
         <section class="section"><div class="section__head"><h2 class="section__title">연결된 사람</h2></div>
           <div class="card">${people.length ? people.map(q => `<button class="row" data-action="member.open" data-id="${q.id}">${UI.avatar(q, 'sm')}<span class="row__main"><span class="row__title">${esc(q.name)}${q.id === me.id ? ' <span class="tag tag--primary">나</span>' : ''}${admins.includes(q.id) ? ' <span class="tag tag--ok" data-role="admin">관리자</span>' : ''}</span></span>${ic('chevron-right', 'chev')}</button>`).join('') : `<div class="empty">연결된 사람이 없어요</div>`}</div>
           ${admin && people.some(q => q.id !== me.id) ? `<div class="card" style="margin-top:8px">${people.filter(q => q.id !== me.id).map(q => `<div class="row" style="cursor:default"><span class="row__main"><span class="row__title">${esc(q.name)}</span><span class="row__sub">${admins.includes(q.id) ? '관리자' : '구성원'}</span></span><button class="btn btn--soft btn--sm" data-action="home.admin" data-id="${h.id}" data-member="${q.id}" data-on="${admins.includes(q.id) ? 0 : 1}">${admins.includes(q.id) ? '관리자 해제' : '관리자로 정하기'}</button></div>`).join('')}</div>` : ''}</section>
@@ -194,7 +180,7 @@
   on('pw.delete', async el => {
     const key = el.dataset.key, kind = key === 'centralPw' ? 'central' : 'door';
     const label = kind === 'central' ? '중앙 현관 비밀번호' : '집 현관 비밀번호';
-    const ok = await UI.confirm({ title: `${label}를 삭제할까요?`, body: '삭제하면 위급할 때 구급대 출입에 쓸 비밀번호가 없어져요. 다시 등록할 수 있어요.', ok: '삭제', cancel: '취소', danger: true });
+    const ok = await UI.confirm({ title: `${label}를 삭제할까요?`, body: '삭제하면 등록된 비밀번호가 없어져요. 다시 등록할 수 있어요.', ok: '삭제', cancel: '취소', danger: true });
     if (!ok) return;
     try {
       await Act.deleteDoorCode(el.dataset.id, kind, Sel.meId());
@@ -220,7 +206,7 @@
     toast('이 집에 연결했어요'); R.go(R.path());
   });
   on('home.unlink', async el => {
-    const ok = await UI.confirm({ title: '집 연결을 해제할까요?', body: '이 집의 낙상 알림을 감지 대상자로서 더 이상 받지 않아요. 가족 알림은 계속 받아요.', ok: '해제', cancel: '취소', danger: true });
+    const ok = await UI.confirm({ title: '집 연결을 해제할까요?', body: '이 집에서 나는 더 이상 감지 대상이 아니에요. 가족이 넘어지면 받는 알림은 그대로 와요.', ok: '해제', cancel: '취소', danger: true });
     if (!ok) return;
     try {
       await Act.unlinkHome(Sel.meId(), el.dataset.id);
@@ -234,7 +220,7 @@
     let manual = FD.API.addressSearch === false;   // 검색을 쓸 수 없거나 '직접 입력하기'를 고르면 직접 입력
     const draw = api => {
       if (manual) {
-        api.replace(`<div class="notice" style="margin-bottom:14px">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 동·호수까지 정확히 입력해 주세요. 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+        api.replace(`<div class="notice" style="margin-bottom:14px">${ic('location-dot')}<span>119에 전화할 때 앱이 이 주소를 보여 줘요. 동·호수까지 정확히 입력해 주세요. 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
           ${field({ id: 'ae-base', label: '주소', placeholder: '예) 서울 마포구 월드컵로 100 한빛아파트', maxlength: 150, autocomplete: 'street-address' })}
           ${field({ id: 'ae-detail', label: '동·호수', placeholder: '예) 101동 1203호', maxlength: 40, onenter: 'ae.save' })}
           <button class="btn btn--primary btn--lg btn--block" data-action="ae.save">저장</button>
@@ -244,7 +230,7 @@
       api.replace(`${base ? `<div class="addr-picked">${ic('circle-check')}<span style="flex:1">${esc(base)}</span><button class="link-btn" data-action="ae.reset">변경</button></div>
           ${field({ id: 'ae-detail', label: '동·호수', placeholder: '예) 101동 1203호', onenter: 'ae.save' })}
           <button class="btn btn--primary btn--lg btn--block" data-action="ae.save">저장</button>`
-        : `<div class="notice" style="margin-bottom:14px">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 동·호수까지 정확히 입력해 주세요. 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+        : `<div class="notice" style="margin-bottom:14px">${ic('location-dot')}<span>119에 전화할 때 앱이 이 주소를 보여 줘요. 동·호수까지 정확히 입력해 주세요. 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
           <div class="inline-add"><input id="ae-q" type="search" placeholder="도로명, 건물명, 동 이름으로 검색" aria-label="주소 검색" data-onenter="ae.search"><button class="btn btn--primary" data-action="ae.search">검색</button></div>
           <div class="addr-list" id="ae-results">${results.map((a, i) => `<button class="addr-item" data-action="ae.pick" data-i="${i}">${ic('location-dot')}<span>${esc(a)}</span></button>`).join('')}</div>
           ${LIVE ? `<button class="link-btn" style="margin-top:12px" data-action="ae.manual">검색이 안 되나요? 직접 입력하기</button>` : ''}`}`);
@@ -286,7 +272,7 @@
     const html = () => `
       <div class="label">출입 방식</div>
       <div class="segmented" style="margin-bottom:16px">${e0.options.map(([m, t]) => `<button type="button" class="${method === m ? 'is-on' : ''}" aria-pressed="${method === m}" data-action="ent.pick" data-m="${m}">${t}</button>`).join('')}</div>
-      ${method === 'code' ? `<div class="notice notice--lock" style="margin-bottom:16px">${ic('lock')}<span>비밀번호는 암호화되어 저장되고 가족에게도 보이지 않아요. 모의 119 신고에는 등록했는지만 표시돼요.</span></div>
+      ${method === 'code' ? `<div class="notice notice--lock" style="margin-bottom:16px">${ic('lock')}<span>비밀번호는 암호화되어 저장되고 가족에게도 보이지 않아요. 앱은 비밀번호를 등록했는지만 보여 주고, 구급대에 전달하지는 않아요. 위급할 때 들어갈 방법은 따로 준비해 두세요.</span></div>
         ${e0.registered ? `<p class="field__hint" style="margin:-4px 0 12px">등록된 비밀번호가 있어요. 바꿀 때만 입력해 주세요.</p>` : ''}
         ${field({ id: 'pw-new', label: '현관 비밀번호', type: 'password', inputmode: 'tel', maxlength: 20 })}
         ${field({ id: 'pw-new2', label: '비밀번호 확인', type: 'password', inputmode: 'tel', maxlength: 20, placeholder: '한 번 더 입력', onenter: 'ent.save' })}` : ''}

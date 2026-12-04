@@ -47,10 +47,12 @@
     const cls = bad ? ' det-dev--bad' : off ? ' det-dev--off' : '';
     const t = FD.Store.now();
     let fix = '';
+    // '방금부터'는 비문 (UX 점검 3-3): 방금이면 '방금 끊겼어요', 그 뒤로는 'N분 전부터'
+    const since = UI.ago(t - d.since) === '방금' ? '방금 끊겼어요' : `<span data-ago="${d.since}">${UI.ago(t - d.since)}</span>부터`;
     if (bad && LIVE) {
-      fix = `<div class="det-dev__fix"><span>${esc(UI.DEVICE_PROBLEM[d.problem] || '연결되지 않았어요')}${d.problem === 'never' ? '' : ` · <span data-ago="${d.since}">${UI.ago(t - d.since)}</span>부터`}</span></div>`;
+      fix = `<div class="det-dev__fix"><span>${esc(UI.DEVICE_PROBLEM[d.problem] || '연결되지 않았어요')}${d.problem === 'never' ? '' : ` · ${since}`}</span></div>`;
     } else if (bad) {
-      fix = `<div class="det-dev__fix"><span>${UI.ago(t - d.since).replace('방금', '방금')}부터 · 전원/와이파이 확인</span>${canEdit ? `<button class="btn btn--soft btn--sm" data-action="dev.reconnect" data-id="${d.id}">다시 연결</button>` : ''}</div>`;
+      fix = `<div class="det-dev__fix"><span>${since} · 전원/와이파이 확인</span>${canEdit ? `<button class="btn btn--soft btn--sm" data-action="dev.reconnect" data-id="${d.id}">다시 연결</button>` : ''}</div>`;
     } else if (off) {
       // 실제 모드: 감지 켜기·끄기는 그 감지 기기에서만 (앱에서는 상태만 봄, 서버도 거절)
       fix = `<div class="det-dev__fix"><span>${UI.ago(t - d.since)}부터 감지를 쉬고 있어요${LIVE ? ' · 기기에서 켤 수 있어요' : ''}</span>${canEdit && !LIVE ? `<button class="btn btn--soft btn--sm" data-action="dev.quick-on" data-id="${d.id}">감지 켜기</button>` : ''}</div>`;
@@ -71,8 +73,8 @@
     const isOpen = openState[h.id] !== undefined ? openState[h.id] : (abnormal || !!incident);
     const devs = Sel.devices(h.id).slice().sort((a, b) => (a.status === 'ok') - (b.status === 'ok'));
     const canEdit = Sel.isHomeAdmin(h.id, me);   // 기기 추가·수정은 그 집의 관리자만
-    const icon = sum.kind === 'ok' ? 'shield-halved' : sum.kind === 'warn' ? 'triangle-exclamation' : 'circle-pause';
-    const summary = sum.kind === 'ok' ? `${sum.title} · ${sum.detail}` : sum.kind === 'warn' ? `${sum.title} · ${sum.detail}` : `${sum.title} · ${sum.detail}`;
+    const icon = { ok: 'shield-halved', warn: 'triangle-exclamation', none: 'plus' }[sum.kind] || 'circle-pause';
+    const summary = `${sum.title} · ${sum.detail}`;
     return `<section class="det-home det-home--${incident ? 'incident' : sum.kind}${isOpen ? ' is-open' : ''}" aria-label="${esc(Sel.homeName(h, me))} 감지 현황">
       <button class="det-home__head" data-action="home.toggle" data-id="${h.id}" aria-expanded="${isOpen}">
         <span class="det-ic det-ic--${incident ? 'stop' : sum.kind}">${ic(incident ? 'bell' : icon)}</span>
@@ -80,7 +82,7 @@
         <span class="det-home__sum k-${incident ? 'stop' : sum.kind}" style="display:block">${incident ? '낙상 사고 진행 중' : esc(summary)}</span></span>
         ${ic('chevron-down', 'det-home__caret')}</button>
       ${FD.Daily ? FD.Daily.homeLine(h) : ''}
-      <div class="det-home__devs">${devs.length ? devs.map(d => devRow(d, canEdit)).join('') : `<div class="det-dev"><div class="det-dev__fix" style="margin:0"><span>연결된 기기가 없어요</span>${canEdit ? `<button class="btn btn--soft btn--sm" data-action="home.add-device" data-id="${h.id}">기기 추가</button>` : ''}</div></div>`}</div>
+      <div class="det-home__devs">${devs.length ? devs.map(d => devRow(d, canEdit)).join('') : `<div class="det-dev"><div class="det-dev__fix" style="margin:0"><span>아직 연결된 감지 기기가 없어요</span>${canEdit ? `<button class="btn btn--soft btn--sm" data-action="home.add-device" data-id="${h.id}">기기 연결하기</button>` : ''}</div></div>`}</div>
     </section>`;
   }
   on('home.toggle', el => {
@@ -153,24 +155,29 @@
         <button class="btn btn--primary btn--sm" data-action="home.self">연결하기</button></div>`;
     }
     if (me.phoneCamera) {
-      return `<div class="phone-card is-on"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block"><i class="live-dot"></i>내 폰 카메라로 감지 중</span><span class="phone-card__s" style="display:block">이 휴대전화 카메라를 사용하고 있어요</span></span>
-        <button class="btn btn--sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="phone.off">중지</button></div>`;
+      return `<div class="phone-card is-on"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block"><i class="live-dot"></i>이 휴대폰으로 감지 중</span><span class="phone-card__s" style="display:block">이 휴대폰 카메라를 쓰고 있어요</span></span>
+        <button class="btn btn--sm" style="background:rgba(255,255,255,.2);color:#fff" data-action="phone.off">감지 끄기</button></div>`;
     }
-    return `<div class="phone-card"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block">내 폰 카메라로 감지하기</span><span class="phone-card__s" style="display:block">꺼짐</span></span>
+    return `<div class="phone-card"><span class="phone-card__ic">${ic('mobile-screen')}</span><span class="phone-card__main"><span class="phone-card__t" style="display:block">이 휴대폰으로 감지하기</span><span class="phone-card__s" style="display:block">꺼짐</span></span>
       <button class="btn btn--primary btn--sm" data-action="phone.on">감지하기</button></div>`;
   }
   on('home.enable', () => FD.Onboarding.startEnable());
-  on('phone.on', () => { Act.phoneCamera(Sel.meId(), true); toast('내 폰 카메라로 감지를 시작했어요', 'ok'); });
+  on('phone.on', () => { Act.phoneCamera(Sel.meId(), true); toast('이 휴대폰으로 감지를 시작했어요', 'ok'); });
   on('phone.off', async () => {
-    const ok = await UI.confirm({ title: '감지를 중지할까요?', body: '감지를 끄면 이 공간에서 낙상이 발생해도 알림이 가지 않아요. 끌까요?', ok: '중지', cancel: '취소', danger: true });
-    if (ok) { Act.phoneCamera(Sel.meId(), false); toast('내 폰 카메라 감지를 중지했어요'); }
+    const ok = await UI.confirm({ title: '감지를 끌까요?', body: '끄면 이 휴대폰 앞에서 넘어져도 가족에게 알림이 가지 않아요.', ok: '감지 끄기', cancel: '취소', danger: true });
+    if (ok) { Act.phoneCamera(Sel.meId(), false); toast('이 휴대폰의 감지를 껐어요'); }
   });
+
+  /* 받침이 있으면 '을', 없으면 '를' (복용약을, 주소를). followup.js 의 iGa 와 같은 방식 */
+  const eulReul = w => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'; };
 
   /* 설정 미완료 항목 */
   function todos(me) {
     const out = [];
     me.homeIds.map(id => Sel.home(id)).filter(Boolean).forEach(h => {
       const nm = Sel.homeName(h, me);
+      // 기기 0대: 고장이 아니라 할 일 (기기 추가는 그 집의 관리자만). 시연 기기도 Sel.devices 에 들어감 (demo.js)
+      if (Sel.isHomeAdmin(h.id, me) && !Sel.devices(h.id).length) out.push({ t: `${nm} 감지 기기를 연결해 주세요`, a: 'todo.device', id: h.id });
       if (!h.address) out.push({ t: `${nm} 주소를 입력해 주세요`, a: 'todo.address', id: h.id });
       // 현관: 출입 방식이 미설정이거나 비밀번호 방식인데 미등록일 때만 (열쇠·현관 없음·잠금장치 없음은 할 일 없음)
       // 현관은 그 집의 관리자만 바꿀 수 있으므로 구성원에게는 보이지 않음
@@ -185,13 +192,48 @@
       if (!me.birth) missing.push('생년월일');
       if (me.conditions == null) missing.push('지병');
       if (me.medications == null) missing.push('복용약');
-      if (missing.length) out.push({ t: `${missing.join('·')}을(를) 입력해 주세요`, a: 'todo.profile' });
+      if (missing.length) out.push({ t: `${missing.join('·')}${eulReul(missing[missing.length - 1])} 입력해 주세요`, a: 'todo.profile' });
     }
     return out;
   }
+  on('todo.device', el => FD.Sheets.addDevice(el.dataset.id));
   on('todo.address', el => FD.Sheets.editAddress(el.dataset.id));
   on('todo.pw', el => FD.Sheets.password(el.dataset.id, el.dataset.key));
   on('todo.profile', () => R.go('/settings/profile'));
+
+  /* 알림을 받을 준비 (UX 점검 R8·권5)
+     - 가족 알림은 그 집의 감지 대상이 아닌 그룹 가족에게 감: 그룹의 모두가 그 집의 감지 대상이면 받을 사람이 없음
+     - 이 기기에서 휴대폰 알림(푸시)을 받을 수 없음: 낙상 지킴이 앱 밖(브라우저). 알림을 받아야 하는 가족(감지 대상이 아닌 분)에게만, 한 줄 */
+  const PUSH_HINT_KEY = id => 'fd.pushHint.' + id;
+  function pushHintHidden(me) { try { return localStorage.getItem(PUSH_HINT_KEY(me.id)) === '1'; } catch (e) { return false; } }
+  function alertWarnings(me) {
+    const out = [];
+    if (!me.groupId) return out;
+    const people = Sel.people(me.groupId);
+    Sel.homes(me.groupId).forEach(h => {
+      if (people.length && people.every(p => p.isTarget && p.homeIds.includes(h.id))) {
+        out.push({ t: `${Sel.homeName(h, me)}: 넘어졌을 때 알림을 받을 가족이 없어요 · 가족 초대하기`, a: 'todo.invite' });
+      }
+    });
+    if (LIVE && !me.isTarget && !(FD.Push && FD.Push.available()) && !pushHintHidden(me)) {
+      out.push({ t: '이 기기에서는 휴대폰 알림을 받을 수 없어요. 낙상 지킴이 앱을 설치하면 받을 수 있어요', dismiss: 'todo.push-hide', kind: 'push' });
+    }
+    return out;
+  }
+  on('todo.invite', () => R.go('/family/invite'));
+  on('todo.push-hide', () => {
+    try { localStorage.setItem(PUSH_HINT_KEY(Sel.meId()), '1'); } catch (e) { /* 이번 화면에서만 숨김 */ }
+    const row = document.querySelector('[data-todo="push"]');
+    const card = row && row.closest('.todo-card');
+    if (row) row.remove();
+    if (card && !card.querySelector('.todo-item')) card.remove();
+  });
+  function todoItem(x) {
+    if (x.dismiss) {
+      return `<div class="todo-item" data-todo="${x.kind}"><span>${esc(x.t)}</span><button class="btn btn--soft btn--sm" data-action="${x.dismiss}">알겠어요</button></div>`;
+    }
+    return `<button class="todo-item" data-action="${x.a}" data-id="${x.id || ''}" data-key="${x.key || ''}"><span>${esc(x.t)}</span>${ic('chevron-right', 'chev')}</button>`;
+  }
 
   function recentSection(me) {
     const t = FD.Store.now();
@@ -203,7 +245,7 @@
   }
   on('hist.list', () => R.go('/history'));
 
-  const resultLabel = x => UI.RESULT_LABEL[x.result];
+  const resultLabel = x => UI.resultLabel(x);   // 잘못 감지(falseAlarm)는 '잘못 감지'
   function resultIcon(r) { return { self: 'user-check', family: 'people-group', reported: 'truck-medical', auto_reported: 'robot' }[r] || 'bell'; }
   function historyRow(x) {
     const h = Sel.home(x.homeId);
@@ -216,19 +258,25 @@
   }
   on('hist.open', el => R.go('/history/' + el.dataset.id));
 
-  /* 홈 위쪽 요약: 내 그룹의 모든 집 기기를 모아 '작동 / 전체' 원형 표시 */
+  /* 홈 위쪽 요약: 내 그룹의 모든 집 기기를 모아 '감지 중 / 전체' 원형 표시.
+     제목 순서: 진행 중인 낙상 > 안부 확인 필요(하루 첫 모습, daily.js) > 기기 문제 > 기기 없음(할 일) > 모두 감지 중 */
   function heroSummary(me, incs) {
     if (!me.groupId) return '';
-    const sums = Sel.homes(me.groupId).map(h => Sel.homeSummary(h));
+    const homes = Sel.homes(me.groupId);
+    const sums = homes.map(h => Sel.homeSummary(h));
     if (!sums.length) return '';
     const working = sums.reduce((n, x) => n + x.working, 0);
     const total = sums.reduce((n, x) => n + x.total, 0);
     const pct = total ? Math.round(working / total * 100) : 0;
+    const dailyAlert = homes.some(h => h.daily && h.daily.today && h.daily.today.state === 'alerted');
     const title = incs.length ? '낙상 사고에 대응하고 있어요'
-      : sums.some(x => x.kind !== 'ok') ? '확인이 필요한 기기가 있어요' : '모두 잘 지켜보고 있어요';
+      : dailyAlert ? '안부 확인이 필요한 집이 있어요'
+      : sums.some(x => x.kind !== 'ok' && x.kind !== 'none') ? '확인이 필요한 기기가 있어요'
+      : sums.some(x => x.kind === 'none') ? '감지 기기를 연결해 주세요' : '모든 기기가 감지 중이에요';
+    const count = total ? `${total}대 중 ${working}대 감지 중` : '연결된 기기 없음';
     return `<div class="home-hero__sum">
-      <div class="hero-ring" style="--p:${pct}" role="img" aria-label="기기 ${total}대 중 ${working}대 작동"><span class="hero-ring__track"></span><span class="hero-ring__txt">${working}/${total}<small>작동</small></span></div>
-      <div class="home-hero__msg"><p class="home-hero__t">${title}</p><p class="home-hero__s">집 ${sums.length}곳 · 기기 ${total}대</p></div>
+      <div class="hero-ring" style="--p:${pct}" role="img" aria-label="기기 ${count}"><span class="hero-ring__track"></span><span class="hero-ring__txt">${working}/${total}<small>감지 중</small></span></div>
+      <div class="home-hero__msg"><p class="home-hero__t">${title}</p><p class="home-hero__s">집 ${sums.length}곳 · ${count}</p></div>
     </div>`;
   }
 
@@ -239,6 +287,7 @@
     const me = Sel.me();
     const incs = Sel.incidentsFor(me).filter(i => !Sel.isTerminal(i)).sort((a, b) => (Sel.deadline(a) - Sel.deadline(b)) || (a.detectedAt - b.detectedAt));
     const td = todos(me);
+    const aw = alertWarnings(me);
     const hr = new Date(FD.Store.now()).getHours();
     const hello = hr < 6 ? '늦은 시간이에요' : hr < 12 ? '좋은 아침이에요' : hr < 18 ? '안녕하세요' : '편안한 저녁이에요';
     const unread = Sel.notifsFor(me).filter(n => n.read === false).length;
@@ -253,8 +302,10 @@
         ${FD.Daily ? FD.Daily.homeCards(me) : ''}
         <section aria-labelledby="det-h"><div class="section__head"><h2 class="section__title" id="det-h">감지 현황</h2></div>${homesSection(me)}</section>
         ${phoneCard(me)}
-        ${td.length ? `<section class="todo-card" aria-label="설정 미완료"><p class="todo-card__head">${ic('list-check')} 아직 입력하지 않은 정보가 있어요</p>
-          ${td.map(x => `<button class="todo-item" data-action="${x.a}" data-id="${x.id || ''}" data-key="${x.key || ''}"><span>${esc(x.t)}</span>${ic('chevron-right', 'chev')}</button>`).join('')}</section>` : ''}
+        ${aw.length ? `<section class="todo-card todo-card--alert" aria-label="알림 받을 준비"><p class="todo-card__head">${ic('bell')} 알림을 받을 준비를 확인해 주세요</p>
+          ${aw.map(todoItem).join('')}</section>` : ''}
+        ${td.length ? `<section class="todo-card" aria-label="설정 미완료"><p class="todo-card__head">${ic('list-check')} 아직 마치지 않은 설정이 있어요</p>
+          ${td.map(todoItem).join('')}</section>` : ''}
         ${recentSection(me)}
       </div>`;
   }, { tab: 'home', live: true });
@@ -268,7 +319,16 @@
     followup_missed: 'triangle-exclamation', followup_now: 'triangle-exclamation', followup_today: 'hospital', followup_symptom: 'triangle-exclamation', device_problem: 'triangle-exclamation', device_back: 'circle-check', device_low_battery: 'battery-quarter', home_changed: 'house',
     daily_consent: 'hand-holding-heart', daily_missed: 'phone', daily_seen: 'sun', member_joined: 'user-plus', member_removed: 'user-minus' };
   on('notif.open', () => R.go('/notifications'));
+  /* 사고 없는 알림도 눌러서 관련 화면으로 (UX 점검 2-4·권12): 집·기기·하루 첫 모습 → 그 집 상세, 가족 참여·내보냄 → 가족 탭 */
+  function notifTarget(n) {
+    if (n.incidentId) return null;
+    const k = n.kind || '';
+    if (/^(daily_|device_)/.test(k) || k === 'home_changed') return n.homeId && Sel.home(n.homeId) ? '/family/home/' + n.homeId : null;
+    if (k === 'member_joined' || k === 'member_removed') return '/family';
+    return null;
+  }
   on('notif.item', el => {
+    if (el.dataset.go) { R.go(el.dataset.go); return; }
     const inc = Sel.incident(el.dataset.inc);
     if (!inc) return;
     if (Sel.isTerminal(inc)) R.go('/history/' + inc.id);
@@ -279,10 +339,11 @@
     const list = Sel.notifsFor(me).slice().sort((a, b) => b.at - a.at);
     return {
       html: `${UI.subHeader('알림')}<div class="page page--tight">
-        <div class="card">${list.length ? list.map(n => `<button class="row" data-action="notif.item" data-inc="${esc(n.incidentId || '')}" ${n.incidentId ? '' : 'disabled'}>
+        <div class="card">${list.length ? list.map(n => { const go = notifTarget(n), can = !!(n.incidentId || go);
+          return `<button class="row" data-action="notif.item" data-kind="${esc(n.kind || '')}" data-inc="${esc(n.incidentId || '')}" data-go="${esc(go || '')}" ${can ? '' : 'disabled'}>
           <span class="det-dev__ic">${ic(NOTIF_ICON[n.kind] || 'bell')}</span>
           <span class="row__main"><span class="row__title"${n.read === false ? ' style="font-weight:800"' : ''}>${esc(n.text)}</span><span class="row__sub">${UI.dateTime(n.at)}</span></span>
-          ${n.incidentId ? ic('chevron-right', 'chev') : ''}</button>`).join('') : `<div class="empty">${ic('bell-slash')}받은 알림이 없어요</div>`}</div>
+          ${can ? ic('chevron-right', 'chev') : ''}</button>`; }).join('') : `<div class="empty">${ic('bell-slash')}받은 알림이 없어요</div>`}</div>
       </div>`,
       mount: () => {
         if (list.some(n => n.read === false)) Promise.resolve().then(() => Act.markNotifsRead()).catch(() => { /* 다음에 다시 표시 */ });
@@ -384,7 +445,8 @@
   on('dev.quick-on', el => deviceCall(el, () => Act.updateDevice(el.dataset.id, { status: 'ok' }), ['감지를 켰어요', 'ok']));
   on('devs.on', el => deviceCall(el, () => Act.updateDevice(el.dataset.id, { status: 'ok' }), ['감지를 켰어요', 'ok']));
   on('devs.off', async el => {
-    const ok = await UI.confirm({ title: '감지를 끌까요?', body: '감지를 끄면 이 공간에서 낙상이 발생해도 알림이 가지 않아요. 끌까요?', ok: '끄기', cancel: '취소', danger: true });
+    const d0 = Sel.device(el.dataset.id);
+    const ok = await UI.confirm({ title: '감지를 끌까요?', body: `끄면 ${d0 ? d0.location : '이 공간'}에서 넘어져도 가족에게 알림이 가지 않아요.`, ok: '감지 끄기', cancel: '취소', danger: true });
     if (ok) await deviceCall(el, () => Act.updateDevice(el.dataset.id, { status: 'off' }), ['감지를 껐어요']);
   });
   on('devs.edit', () => { const d = Sel.device(devId); devEditing = { type: d.type, location: d.location }; redrawDev(); });

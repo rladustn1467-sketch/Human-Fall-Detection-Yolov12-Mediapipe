@@ -99,7 +99,9 @@ class ReceiversTest(PushTestBase):
         self.assertEqual(set(self.deliveries("checking_reminder")), {self.b})    # 확인 중인 가족만
         self.assertEqual(self.steps(), sorted([
             (self.a, "detected", 0), (self.b, "family_alert", 0), (self.d, "family_alert", 0),
-            (self.b, "redetected", 1), (self.d, "redetected", 1), (self.b, "checking_reminder", 1)]))
+            (self.b, "redetected", 1), (self.d, "redetected", 1), (self.b, "checking_reminder", 1),
+            # 2026-12-04 의도한 변경 (UX 점검 필5): 30분 알림 시각은 맡은 지 15분이 지난 뒤라 다른 사람들에게도 한 번
+            (self.a, "checking_stale", 1), (self.d, "checking_stale", 1)]))
 
     def test_other_group_incident_reaches_only_that_group(self):
         self.fall(home=self.home_c)

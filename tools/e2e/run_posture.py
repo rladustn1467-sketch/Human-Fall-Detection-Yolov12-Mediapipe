@@ -82,16 +82,16 @@ def scenario(a, b, base):
     r = dev.beat("lying")
     check("사고 중 10초 간격·자세 요청", (r["heartbeatSeconds"], r["postureReport"]) == (10, True), r)
     b.do("location.reload()", 2500)
-    check("가족 화면: 누운 자세 확인", wait_text(b, lambda t: "현재: 누운 자세 확인" in t), overlay(b)[:300])
-    check("가족 화면: 기립 상태 미확인", "기립 상태 미확인" in overlay(b))
+    check("가족 화면: 누워 있는 모습이 보였어요", wait_text(b, lambda t: "누워 있는 모습이 보였어요" in t), overlay(b)[:300])   # 2026-12-04 의도한 변경 (UX 점검): 자세 문구 3-3
+    check("가족 화면: 일어났는지는 알 수 없음", "일어났는지는 앱이 알 수 없어요" in overlay(b))   # 2026-12-04 의도한 변경 (UX 점검): '기립' 대신
     dev.beat("not_lying")
-    check("'낙상 자세 아님'은 보이지 않고 '현재 상태 미확인 · 마지막 누운 자세 확인'",
-          wait_text(b, lambda t: "현재 상태 미확인 · 마지막 누운 자세 확인" in t, 10) and "낙상 자세 아님" not in overlay(b), overlay(b)[:300])
+    check("'낙상 자세 아님'은 보이지 않고 '지금 모습은 알 수 없어요 · 마지막으로 누워 있는 모습'",   # 2026-12-04 의도한 변경 (UX 점검): 자세 문구 3-3
+          wait_text(b, lambda t: "지금 모습은 알 수 없어요 · 마지막으로 누워 있는 모습" in t, 10) and "낙상 자세 아님" not in overlay(b), overlay(b)[:300])
     dev.beat("not_seen", 0)
-    check("사람을 찾지 못하면 '누워 있어도 그럴 수 있어요'", wait_text(b, lambda t: "카메라가 사람을 찾지 못함" in t and "누워 있어도" in t, 10))
+    check("사람을 찾지 못하면 '누워 있어도 그럴 수 있어요'", wait_text(b, lambda t: "카메라가 사람을 찾지 못했어요" in t and "누워 있어도" in t, 10))
     dev.beat("lying", 2)
     check("여러 사람이면 누구의 자세인지 구분 못 함", wait_text(b, lambda t: "여러 사람이 보여" in t, 10))
-    check("어떤 경우에도 '일어났어요'라고 쓰지 않음", "일어났" not in overlay(b))
+    check("어떤 경우에도 '일어났어요'라고 쓰지 않음", "일어났어요" not in overlay(b) and "일어났습니다" not in overlay(b))   # 2026-12-04 의도한 변경 (UX 점검): '일어났는지는 앱이 알 수 없어요' 안내가 생겨 단정하는 말만 찾음
     b.api("POST", f"/api/v2/incidents/{iid}/take-over")
     b.api("POST", f"/api/v2/incidents/{iid}/close")
     b.do("location.reload()", 2500)

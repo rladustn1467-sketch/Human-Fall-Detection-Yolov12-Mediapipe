@@ -80,7 +80,7 @@
     dizzy: ['어지러우세요?', '어지럼'],
     nausea: ['속이 메스꺼우세요?', '메스꺼움'],
     vomit: ['토하셨어요?', '구토'],
-    pain: ['아픈 곳이 있나요?', '아픈 곳'],
+    pain: ['아픈 곳이 있으세요?', '아픈 곳'],
     getup: ['혼자 일어날 수 있을 것 같으세요?', '혼자 일어남']
   };
   const Q_ORDER = ['breath', 'head', 'spine', 'bleed', 'weak', 'dizzy', 'nausea', 'vomit', 'pain', 'getup'];
@@ -181,7 +181,7 @@
       .map(i => `<li class="${red.has(i) ? 'is-red' : ''}">${esc(Q[i][1])}: <b>${esc(ansText(i, a[i].answer))}</b> <small>· ${UI.clock(a[i].at)} · ${esc(ON[a[i].on] || '')}</small></li>`).join('');
     const conflicts = (j.conflicts || []).map(c => `<li class="is-red">${esc(Q[c.item][1])}: <b>${esc(ansText(c.item, c.answer))}</b> <small>· 다른 기기의 답 · ${UI.clock(c.at)}</small></li>`).join('');
     const unconf = (j.unconfirmed || []).length;
-    const state = { asking: '확인 중', done: '확인을 마침', red_flag: '위험한 답이 있어요', incomplete: '확인을 마치지 않음(미완료)' }[j.state] || '';
+    const state = { asking: '확인 중이에요', done: '확인을 마쳤어요', red_flag: '위험한 답이 있어요', incomplete: '끝까지 답하지 않았어요' }[j.state] || '';
     const headMed = a.head && ['yes', 'unknown'].includes(a.head.answer) && Object.values(inc.medShare || {}).includes('yes');
     return `<div class="ov-note ov-note--list inj-sum${o.light ? ' inj-sum--light' : ''}">${ic('stethoscope')}<div><b>부상 확인 · ${esc(state)}</b>
       ${rows || conflicts ? `<ul>${rows}${conflicts}</ul>` : '<p>아직 답이 없어요</p>'}
@@ -203,11 +203,12 @@
     const p = Sel.posture(inc) || {};
     const cur = postureCurrent(inc);
     const lines = [];
-    if (cur === 'lying') lines.push(`현재: 누운 자세 확인 (${UI.clock(p.currentAt)} 기준${p.by && p.by.length && p.by[0] !== '감지 폰' ? ` · ${p.by.join(', ')}` : ''})`);
-    else if (cur === 'not_seen') lines.push(`현재: 카메라가 사람을 찾지 못함 (${UI.clock(p.currentAt)} 기준 · 누워 있어도 그럴 수 있어요)`);
-    else lines.push(p.lastLyingAt ? `현재 상태 미확인 · 마지막 누운 자세 확인 ${UI.clock(p.lastLyingAt)}` : '현재 상태 미확인 (감지 이후 자세 정보 없음)');
-    if (cur !== 'unknown' && p.multi) lines.push('여러 사람이 보여 누구의 자세인지 구분할 수 없어요');
-    lines.push('기립 상태 미확인');
+    // UX 점검 3-3 (2026-12-04): '확인'이 명령처럼 읽히지 않게, '기립'처럼 어려운 말 없이
+    if (cur === 'lying') lines.push(`${UI.clock(p.currentAt)}에 누워 있는 모습이 보였어요${p.by && p.by.length && p.by[0] !== '감지 폰' ? ` (${p.by.join(', ')})` : ''}`);
+    else if (cur === 'not_seen') lines.push(`${UI.clock(p.currentAt)}에 카메라가 사람을 찾지 못했어요 (누워 있어도 그럴 수 있어요)`);
+    else lines.push(p.lastLyingAt ? `지금 모습은 알 수 없어요 · 마지막으로 누워 있는 모습 ${UI.clock(p.lastLyingAt)}` : '지금 모습은 알 수 없어요 (감지 뒤 자세 정보 없음)');
+    if (cur !== 'unknown' && p.multi) lines.push('여러 사람이 보여 누구의 모습인지 알 수 없어요');
+    lines.push('일어났는지는 앱이 알 수 없어요');
     return lines.join(sep || ' · ');
   }
 
@@ -220,32 +221,34 @@
     const helpN = inc.helpTimes.length;
     let body = '', foot = '', cls = '';
     const btnOk = `<button class="btn btn--white-ok btn--lg" style="background:#fff;color:#1F6B45" data-action="em.ok" data-id="${inc.id}">${ic('thumbs-up')} 괜찮아요</button>`;
-    const btn119 = `<button class="btn btn--outline" data-action="em.report-self" data-id="${inc.id}">${ic('truck-medical')} 모의 119 신고하기</button>`;
+    // UX 점검 필7 (2026-12-04): 주 버튼은 '괜찮아요'·'도움이 필요해요' 두 개, 119는 전화 하나 (모의 신고 기록은 가족 화면에서)
+    const btn119 = call119('btn--outline', inc.id);
+    const btnFalse = `<button class="link-btn ov-false" data-action="em.false" data-id="${inc.id}">${ic('circle-xmark')} 잘못 감지됐어요 (넘어지지 않았어요)</button>`;
     const btnHelp = `<button class="btn btn--white btn--lg" data-action="em.help" data-id="${inc.id}">${ic('hand')} 도움이 필요해요${helpN ? ` (${helpN}회 요청함)` : ''}</button>`;
 
     if (inc.status === 'detected') {
-      body = `<h1 class="ov__title">낙상이 감지되었어요.<br>괜찮으신가요?</h1>
-        <p class="ov__lead">${esc(inc.location)}에서 낙상이 감지됐어요. 본인이거나 지금 괜찮은 상황이라면 눌러주세요</p>
+      body = `<h1 class="ov__title">넘어지신 것 같아요.<br>괜찮으세요?</h1>
+        <p class="ov__lead">${esc(inc.location)}에서 넘어진 것 같아요. 괜찮으면 '괜찮아요', 아니면 '도움이 필요해요'를 눌러 주세요.</p>
         ${ring(inc.detectedAt, inc.detectedAt + 60 * S, `data-secs="${inc.detectedAt + 60 * S}"`, '초 안에 응답해 주세요')}
         <p class="ov-peek">응답이 없으면 가족에게 알려요</p>
         <p class="ov__small" style="text-align:center">아프거나 움직이기 어려우면 무리하게 일어나지 마세요.</p>`;
-      foot = `${btnOk}${btnHelp}${btn119}${call119('btn--outline', inc.id)}`;
+      foot = `${btnOk}${btnHelp}${btn119}${btnFalse}`;
     } else if (inc.status === 'checking') {
       const who = Sel.person(inc.checkedBy);
       cls = 'ov--calm';
       body = `<h1 class="ov__title"><small>${esc(inc.location)} · 낙상 감지</small>${esc(who ? who.name : '가족')}님이<br>확인하고 있어요</h1>
-        <p class="ov__lead">가족이 상황을 확인 중이에요. 괜찮다면 아래 버튼을 눌러주세요.</p>`;
-      foot = `${btnOk}${btn119}${call119('btn--outline', inc.id)}`;
+        <p class="ov__lead">가족이 상황을 확인하고 있어요. 괜찮으시면 '괜찮아요'를 눌러 주세요.</p>`;
+      foot = `${btnOk}${btn119}${btnFalse}`;
     } else {
       const red = inc.injury && inc.injury.state === 'red_flag';
       body = `${red ? `<div class="ov-alert">${ic('circle-exclamation')}<span><b>움직이지 말고 기다리세요.</b><br>가족에게 알렸어요. 위험하면 아래 버튼으로 119에 직접 전화하세요.</span></div>` : ''}
         <h1 class="ov__title">${inc.status === 'help' ? '가족에게 도움을<br>요청했어요' : '가족에게 알렸어요'}</h1>
-        <p class="ov__lead">${esc(inc.location)}에서 낙상이 감지됐어요. ${inc.status === 'help' ? '가족이 곧 확인할 거예요.' : '60초 동안 응답이 없어 가족에게 알렸어요.'}${inc.selfOkAt || red ? '' : ' 괜찮으시면 아래 버튼을 눌러주세요.'}</p>
+        <p class="ov__lead">${esc(inc.location)}에서 낙상이 감지됐어요. ${inc.status === 'help' ? '가족이 곧 확인할 거예요.' : '60초 동안 응답이 없어 가족에게 알렸어요.'}${inc.selfOkAt || red ? '' : " 괜찮으시면 '괜찮아요'를 눌러 주세요."}</p>
         ${inc.status === 'help' && helpN ? `<span class="ov-state">${ic('bell')} 도움 요청 ${helpN}번째</span>` : ''}
         ${inc.autoReportAt ? `<div class="big-count"><p class="big-count__label">모의 119 자동 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>
         <p class="ov__small" style="text-align:center">아무도 확인하지 않으면 모의 119에 자동으로 신고돼요.</p>` : ''}`;
       foot = (inc.selfOkAt || red ? (inc.status === 'help' ? `${btnHelp}${btn119}` : btn119)
-        : inc.status === 'help' ? `${btnOk}${btnHelp}${btn119}` : `${btnOk}${btn119}`) + call119('btn--outline', inc.id);
+        : inc.status === 'help' ? `${btnOk}${btnHelp}${btn119}` : `${btnOk}${btn119}`) + (red ? '' : btnFalse);
     }
     void h; void nowT;
     return wrap(cls, `${top('긴급 · 낙상 감지', { icon: 'triangle-exclamation' })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
@@ -286,23 +289,29 @@
     const detected = `<p class="ov__small">낙상 감지 후 <span data-el="${inc.detectedAt}">--</span> 경과 (감지 ${UI.clock(inc.detectedAt)})<br>
       ${esc(postureLines(inc, '<br>')).replace(/&lt;br&gt;/g, '<br>')}</p>`;
     const btn119 = `<button class="btn btn--119" data-action="em.report-family" data-id="${inc.id}">${ic('truck-medical')} 모의 119 신고하기</button>`;
-    const btnCall = `<button class="btn btn--call" data-action="em.call" data-id="${inc.id}">${ic('phone')} 전화 걸기</button>`;
-    const btnMap = `<button class="btn btn--call" data-action="em.map" data-id="${inc.id}">${ic('map-location-dot')} 주소/지도 보기</button>`;
+    const btnCall = `<button class="btn btn--call" data-action="em.call" data-id="${inc.id}">${ic('phone')} 넘어진 분께 전화</button>`;
+    const btnMap = `<button class="btn btn--call" data-action="em.map" data-id="${inc.id}">${ic('map-location-dot')} 주소 보기</button>`;
+    // UX 점검 필7 (2026-12-04): 주 버튼은 '제가 확인할게요'와 모의 119 하나 (모의 119 전화는 신고 확인 화면 안에), 전화·주소는 작게
     const contact = `<div class="btn-pair">${btnCall}${btnMap}</div>`;
+    const btnFalse = `<button class="link-btn ov-false" data-action="em.false" data-id="${inc.id}">${ic('circle-xmark')} 잘못 감지됐어요</button>`;
+    // '119에 말할 내용'(소방청 신고 순서)은 가족 화면에 꼭 남김 (records.js). 모의 119 전화는 신고 확인 화면 안에
+    const btnScript = LIVE ? `<button class="btn btn--call" data-action="rec.script" data-id="${inc.id}">${ic('list-ol')} 119에 말할 내용</button>` : '';
 
     if (inc.status === 'checking') {
       const who = Sel.person(inc.checkedBy);
       const mine = inc.checkedBy === me.id;
       const lv = alertLevel(inc, me);
-      const alertBox = lv > 0 ? (mine
-        ? `<div class="ov-alert">${ic('circle-exclamation')}<span>아직 상황이 끝나지 않았어요. 괜찮으신가요?<br><small>확인 후 <span data-min="${inc.checkedAt}">--</span></small></span></div>`
-        : `<div class="ov-alert">${ic('circle-exclamation')}<span>${esc(who ? who.name : '가족')}님이 확인했지만 아직 종료되지 않았어요</span></div>`) : '';
-      const body = `<span class="ov-state">${ic('user-check')} ${mine ? '제가 확인 중' : `${esc(who ? who.name : '가족')}님이 확인했어요`}</span>
-        <h1 class="ov__title" style="margin-top:12px"><small>${esc(name)}</small>${mine ? '확인 중이에요' : `${esc(who ? who.name : '가족')}님이<br>확인 중이에요`}</h1>
-        <p class="ov__lead">${mine ? '직접 상황을 확인하고 있어요. ' : ''}낙상 감지 후 <b data-el="${inc.detectedAt}">--</b> 경과</p>
+      // UX 점검 필5 (2026-12-04): 맡은 지 15분이 지나도 끝나지 않으면 다른 가족이 대신 맡을 수 있음 (서버도 같은 규칙)
+      const stale = !mine && FD.Store.now() - inc.checkedAt >= (inc.staleAfter || 15 * 60 * S);
+      const alertBox = lv > 0 || stale ? (mine
+        ? `<div class="ov-alert">${ic('circle-exclamation')}<span>아직 낙상 알림이 끝나지 않았어요. 넘어진 분이 괜찮으면 알림을 끝내 주세요.<br><small>맡은 지 <span data-min="${inc.checkedAt}">--</span></small></span></div>`
+        : `<div class="ov-alert">${ic('circle-exclamation')}<span>${esc(who ? who.name : '가족')}님이 확인을 맡았지만 아직 끝나지 않았어요${stale ? '. 연락이 안 되면 대신 확인해 주세요.' : ''}</span></div>`) : '';
+      const body = `<span class="ov-state">${ic('user-check')} ${mine ? '내가 확인하고 있어요' : `${esc(who ? who.name : '가족')}님이 확인을 맡았어요`}</span>
+        <h1 class="ov__title" style="margin-top:12px"><small>${esc(name)}</small>${mine ? '내가 확인하고<br>있어요' : `${esc(who ? who.name : '가족')}님이<br>확인하고 있어요`}</h1>
+        <p class="ov__lead">낙상 감지 후 <b data-el="${inc.detectedAt}">--</b> 경과</p>
         <p class="ov__small">모의 119 자동 신고는 멈췄어요. 감지 ${UI.clock(inc.detectedAt)} · ${esc(postureLines(inc))}</p>
         ${alertBox}${again(inc)}${injurySummary(inc)}${photo}${FD.Demo ? FD.Demo.incidentButton(inc) : ''}${medShareNote(inc, me)}${guide()}`;
-      const foot = `${mine ? `<button class="btn btn--white-calm btn--lg" style="background:#fff;color:var(--primary-d)" data-action="em.close" data-id="${inc.id}">${ic('circle-check')} 괜찮은 걸 확인했어요 (종료)</button>` : ''}${btn119}${call119('btn--call', inc.id)}${contact}`;
+      const foot = `${mine ? `<button class="btn btn--white-calm btn--lg" style="background:#fff;color:var(--primary-d)" data-action="em.close" data-id="${inc.id}">${ic('circle-check')} 괜찮아요, 알림 끝내기</button>` : ''}${stale ? `<button class="btn btn--white btn--lg" data-action="em.take" data-id="${inc.id}">${ic('hand-holding-heart')} 제가 대신 확인할게요</button>` : ''}${btn119}${btnScript}${contact}${mine || stale ? btnFalse : ''}`;
       return wrap('ov--calm', `${top('낙상 알림 · 확인 중', { icon: 'user-check', close: true })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
     }
 
@@ -323,9 +332,9 @@
       ${inc.autoReportAt ? `<div class="big-count"><p class="big-count__label">모의 119 자동 신고까지</p><div class="big-count__num" data-cd="${inc.autoReportAt}">--:--</div><div class="big-count__bar"><b data-bar="${inc.familyNotifiedAt},${inc.autoReportAt}"></b></div></div>` : ''}
       ${detected}
       ${injurySummary(inc)}
-      ${inc.autoReportAt ? `<p class="ov-note">${ic('clock')}<span>3분 동안 아무도 '확인했어요'를 누르지 않으면 모의 119에 자동으로 신고해요.</span></p>` : ''}
+      ${inc.autoReportAt ? `<p class="ov-note">${ic('clock')}<span>3분 안에 가족 누구도 '제가 확인할게요'를 누르지 않으면 모의 119에 자동으로 신고해요. 실제 119에는 연락되지 않아요.</span></p>` : ''}
       ${medShareNote(inc, me)}${guide()}`;
-    const foot = `<button class="btn btn--white btn--lg" data-action="em.take" data-id="${inc.id}">${ic('hand-holding-heart')} 확인했어요, 제가 처리할게요</button>${btn119}${call119('btn--call', inc.id)}${contact}`;
+    const foot = `<button class="btn btn--white btn--lg" data-action="em.take" data-id="${inc.id}">${ic('hand-holding-heart')} 제가 확인할게요</button>${btn119}${btnScript}${contact}${btnFalse}`;
     return wrap('', `${top(isHelp ? '긴급 · 도움 요청' : '긴급 · 낙상 알림', { close: true })}<div class="ov__body">${body}</div><div class="ov__foot">${foot}</div>`);
   }
   on('em.min', () => { const me = Sel.me(); const inc = choose(me); if (inc) { (mem[inc.id] = mem[inc.id] || {}).min = true; mem[inc.id].lvl = alertLevel(inc, me); } sync(true); });
@@ -341,7 +350,7 @@
       <p class="ov__lead">${rec ? `${esc(rec.name)}님이 아니라면 낙상 대상자를 선택해주세요` : `${esc(Sel.homeName(h, me))}에 감지 대상자가 ${vs.length}명 있어요.`}</p>
       <div class="pick-list" role="radiogroup" aria-label="낙상 대상자">${vs.map(p => `<button class="pick${sel === p.id ? ' is-on' : ''}" role="radio" aria-checked="${sel === p.id}" data-action="em.pick" data-id="${p.id}">
         ${LIVE ? `<span class="pick__ph pick__ph--av">${UI.avatar(p, 'lg')}</span>` : `<span class="pick__ph">${UI.maskPhoto(inc.id + p.id, { small: true })}</span>`}
-        <span class="pick__main"><span class="pick__name">${esc(p.name)}${rec && rec.id === p.id ? ' <span class="tag tag--primary">인식됨</span>' : ''}</span><span class="pick__addr">${esc(UI.addr(h))}</span></span>
+        <span class="pick__main"><span class="pick__name">${esc(p.name)}${rec && rec.id === p.id ? ' <span class="tag tag--primary">앱이 고른 분</span>' : ''}</span><span class="pick__addr">${esc(UI.addr(h))}</span></span>
         <span class="pick__ck">${ic('check')}</span></button>`).join('')}</div>
       <button class="link-btn" style="margin-top:14px;align-self:center;font-size:16px" data-action="em.unknown">잘 모르겠어요</button>
       <p class="ov-peek">잘 모르겠어요를 누르면 이 집의 감지 대상자 ${vs.length}명의 정보가 모두 신고에 포함돼요.</p>
@@ -360,7 +369,8 @@
       const v = e.registered ? `<span class="tag tag--ok">${ic('lock')} 등록됨</span>` : e.needsInput ? `<span class="muted">${e.method ? '미등록' : '미설정'}</span>` : esc(e.label);
       return `<div class="kv__row"><span class="kv__k">${e.name}</span><span class="kv__v">${v}</span></div>`; };
     return wrap('ov--dark', `${top('모의 119 신고 확인', { back: true })}<div class="ov__body">
-      <h1 class="ov__title" style="font-size:24px">모의 119에 다음 내용으로 신고돼요.<br>확인 후 전송을 눌러 주세요.</h1>
+      <h1 class="ov__title" style="font-size:24px">119에 말할 내용을<br>확인해 주세요</h1>
+      <p class="ov__lead">모의 119 신고는 앱에 기록만 남아요. 실제 119에는 연락되지 않으니 위급하면 직접 전화해 주세요.</p>
       <div class="confirm-doc">
         <h3>위치</h3>
         <div class="kv"><div class="kv__row"><span class="kv__k">주소</span><span class="kv__v${h.address ? '' : ' muted'}">${esc(UI.addr(h))}</span></div>
@@ -374,7 +384,7 @@
         ${inc.injury ? `<h3 style="margin-top:6px">부상 확인 (본인 답)</h3>${injurySummary(inc, { light: true })}` : ''}
         <div class="confirm-doc__msg"><b>119에 보낼 문구</b>낙상이 감지되어 구급 출동을 요청합니다. 위치와 환자 정보는 아래와 같습니다.</div>
       </div>
-    </div><div class="ov__foot"><button class="btn btn--119-dark btn--lg" data-action="em.send" data-id="${inc.id}">${ic('paper-plane')} 전송</button></div>`);
+    </div><div class="ov__foot"><button class="btn btn--119-dark btn--lg" data-action="em.send" data-id="${inc.id}">${ic('paper-plane')} 모의 119 신고 기록 남기기</button>${call119('btn--white', inc.id)}</div>`);
   }
   on('em.send', async () => {
     if (!flow) return;
@@ -387,16 +397,19 @@
   function viewEnded(inc, me) {
     const h = Sel.home(inc.homeId); const name = `${Sel.homeName(h, me)} · ${inc.location}`;
     const by = Sel.person(inc.closedBy);
-    let cls = 'ov--ended', icon = 'circle-check', title = '', lead = '', time = '', badge = '사고 종료';
+    let cls = 'ov--ended', icon = 'circle-check', title = '', lead = '', time = '', badge = '낙상 알림 끝남';
     if (inc.status === 'reported') {
       cls = 'ov--dark'; icon = 'truck-medical'; badge = '모의 119 신고됨';
       if (inc.result === 'auto_reported') { title = '모의 119에 자동으로<br>신고됐어요'; lead = '아무도 확인하지 않아 모의 119에 자동으로 신고했어요.'; }
       else { const r = Sel.person(inc.reportedBy); title = '모의 119에 신고됐어요'; lead = `${esc(r ? r.name : '가족')}님이 모의 119에 신고했어요.`; }
       time = `신고 시각 ${UI.clock(inc.reportedAt || inc.closedAt)}`;
+    } else if (inc.falseAlarm) {
+      const fb = Sel.person(inc.falseAlarmBy);
+      icon = 'circle-xmark'; title = '잘못 감지된<br>알림이었어요'; lead = `${esc(fb ? fb.name : '가족')}님이 넘어지지 않았다고 알림을 끝냈어요.`; time = `끝낸 시각 ${UI.clock(inc.closedAt)}`;
     } else if (inc.result === 'self') {
-      title = `${esc(by ? by.name : '본인')}님이<br>괜찮다고 응답했어요`; lead = '본인이 괜찮다고 응답해서 사고가 종료됐어요.'; time = `종료 ${UI.clock(inc.closedAt)}`;
+      title = `${esc(by ? by.name : '본인')}님이<br>괜찮다고 응답했어요`; lead = '본인이 괜찮다고 응답해서 낙상 알림이 끝났어요.'; time = `끝낸 시각 ${UI.clock(inc.closedAt)}`;
     } else {
-      title = `${esc(by ? by.name : '가족')}님이<br>괜찮은 것을 확인했어요`; lead = '상황을 확인하고 사고를 종료했어요.'; time = `종료 ${UI.clock(inc.closedAt)}`;
+      title = `${esc(by ? by.name : '가족')}님이<br>괜찮은 것을 확인했어요`; lead = '상황을 확인하고 낙상 알림을 끝냈어요.'; time = `끝낸 시각 ${UI.clock(inc.closedAt)}`;
     }
     return wrap(cls, `${top(badge, { icon })}<div class="ov__body">
       <div class="ov-big-ic">${ic(icon)}</div>
@@ -406,7 +419,7 @@
       ${inc.status === 'reported' ? `<p class="ov-note">${ic('shield-halved')}<span>모의 119 신고라 실제 119에는 연락되지 않았어요. 위급하면 119에 직접 전화하세요.</span></p>` : ''}
       <div class="ov-photo">${UI.incidentPhoto(inc)}</div>
       <p class="ov__small">낙상 감지 ${UI.dateTime(inc.detectedAt)}</p>
-    </div><div class="ov__foot">${inc.status === 'reported' ? call119('btn--white btn--lg', inc.id) : ''}<button class="btn btn--white btn--lg" style="color:#1d2f35" data-action="em.dismiss" data-id="${inc.id}">확인</button></div>`);
+    </div><div class="ov__foot">${inc.status === 'reported' ? call119('btn--white btn--lg', inc.id) : ''}<button class="btn btn--white btn--lg" style="color:#1d2f35" data-action="em.dismiss" data-id="${inc.id}">닫기</button></div>`);
   }
   on('em.dismiss', el => run(() => Act.dismiss(el.dataset.id, Sel.meId())));
 
@@ -428,8 +441,13 @@
   });
   on('em.take', el => run(() => Act.takeOver(el.dataset.id, Sel.meId())));
   on('em.close', async el => {
-    const ok = await UI.confirm({ title: '사고를 종료할까요?', body: '괜찮은 것을 확인했다면 종료해 주세요. 이력에 기록돼요.', ok: '종료', cancel: '취소', top: true });
+    const ok = await UI.confirm({ title: '낙상 알림을 끝낼까요?', body: '넘어진 분이 괜찮은 것을 확인했다면 끝내 주세요. 낙상 기록에 남아요.', ok: '끝내기', cancel: '취소', top: true });
     if (ok) run(() => Act.closeChecked(el.dataset.id, Sel.meId()));
+  });
+  /* '잘못 감지됐어요' (UX 점검 권1, 2026-12-04): 넘어지지 않았을 때 바로 끝냄. 다른 가족에게 알리고 낙상 뒤 확인은 하지 않음 */
+  on('em.false', async el => {
+    const ok = await UI.confirm({ title: '잘못 감지된 알림인가요?', body: '실제로 넘어지지 않았다면 알림을 끝내요. 다른 가족에게도 알리고, 낙상 기록에 "잘못 감지"로 남아요.', ok: '네, 넘어지지 않았어요', cancel: '취소', top: true });
+    if (ok) run(() => Act.falseAlarm(el.dataset.id, Sel.meId()), () => toast('잘못 감지된 알림으로 끝냈어요'));
   });
   on('em.report-self', el => { flow = { id: el.dataset.id, step: 'confirm', selected: [Sel.meId()], unknown: false, from: 'self' }; sync(true); });
   on('em.report-family', el => {

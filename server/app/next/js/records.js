@@ -61,7 +61,7 @@
       const cond = p.conditions == null ? `지병: ${NOT}` : `지병: ${esc(UI.listLabel(p.conditions))}`;
       return `<p>${people.length > 1 ? `<b>${esc(p.name)}</b> · ` : ''}${age} · ${cond}<br>${medLine(inc, p, me)}</p>`;
     };
-    return `<p class="rec-lead">소방청 신고 순서예요. 위에서부터 읽어 주세요.</p>
+    return `<p class="rec-lead">119에 전화할 때 이 순서로 말해 주세요. 위에서부터 읽어 주세요.</p>
       <ol class="rec-steps">
         ${step(1, '"넘어진 분이 있어요"', '<p>낙상 환자가 있다고 먼저 말해요.</p>')}
         ${step(2, '주소', h.address ? `<p><b>${esc(UI.addr(h))}</b><br>${esc(inc.location || '')}</p>`

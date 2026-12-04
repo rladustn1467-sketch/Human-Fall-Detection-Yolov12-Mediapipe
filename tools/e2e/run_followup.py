@@ -92,8 +92,8 @@ def scenario(a, b, server):
         p.do("location.reload()", 2500)
         p.do("const x=document.querySelector('#overlay-root [data-action=\"em.dismiss\"]');if(x){x.click();await w(1200)}")
         p.do("location.hash='#/';await w(1200)")
-    check("홈에 낙상 뒤 확인 카드와 다음 확인 시각", "낙상 뒤 확인 · 나" in text(a) and "다음 확인:" in text(a) and "24시간 확인" in text(a), text(a)[:300])
-    check("가족 홈에도 카드", "낙상 뒤 확인 · 추적에이님" in text(b))
+    check("홈에 낙상 뒤 확인 카드와 다음 확인 시각", "내 낙상 뒤 확인" in text(a) and "다음 확인:" in text(a) and "24시간 확인" in text(a), text(a)[:300])  # 2026-12-04 의도한 변경: 카드 제목 '낙상 뒤 확인 · 나' → '내 낙상 뒤 확인' (UX 점검 3-3)
+    check("가족 홈에도 카드", "추적에이님의 낙상 뒤 확인" in text(b))  # 2026-12-04 의도한 변경: 카드 제목 '낙상 뒤 확인 · 추적에이님' → '추적에이님의 낙상 뒤 확인' (UX 점검 3-3)
 
     # 24시간 확인: 본인이 단계별로 답함
     bring_forward(server, iid, 24)
@@ -119,7 +119,8 @@ def scenario(a, b, server):
     # 48시간 확인: 가족이 대신 답함, 위험 신호
     bring_forward(server, iid, 48)
     b.do("location.hash='#/';await w(500)")
-    check("가족 카드: 대신 답할 수 있어요", wait_for(lambda: "대신 답할 수 있어요" in text(b), 20))
+    # 2026-12-04: 48시간 카드인지까지 기다림 (24시간 확인의 옛 카드가 남아 있는 순간을 읽고 옛 확인을 연 일이 있음, 기대값은 더 엄격해짐)
+    check("가족 카드: 대신 답할 수 있어요", wait_for(lambda: "48시간 뒤 확인할 때예요 (대신 답할 수 있어요)" in text(b), 20))
     click(b, "fu.open", wait=1200)
     # 화면이 다 그려질 때까지 기다림 (2026-11-23 컴퓨터가 바쁠 때 제목만 보인 순간을 읽어 3번 실패, 기대값은 그대로)
     check("대신 답하는 중 표시", wait_for(lambda: "추적에이님 대신 답하고 있어요" in text(b), 10), text(b)[:300])

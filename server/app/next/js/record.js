@@ -24,9 +24,10 @@
   const RESULT = { self: '본인이 괜찮다고 응답', family: '가족이 확인하고 종료', reported: '가족이 모의 119 신고', auto_reported: '모의 119 자동 신고' };
   const KIND = { fall: '넘어짐', near_miss: '넘어질 뻔함' };
 
-  /* 이 사람의 사고: 추적에서 정해진 사람, 아니면 그 사고의 대상자. 잘못 감지로 끝낸 것은 뺌 */
+  /* 이 사람의 사고: 추적에서 정해진 사람, 아니면 그 사고의 대상자. 잘못 감지로 끝낸 것은 뺌 (사고 중 '잘못 감지됐어요' 포함) */
   function incidentsOf(pid) {
     return Sel.history().filter(x => {
+      if (x.falseAlarm === true) return false;
       if (x.tracking && x.tracking.endReason === 'not_a_fall') return false;
       if (x.tracking && x.tracking.subjectId) return x.tracking.subjectId === pid;
       // 누가 넘어졌는지 모르는 사고는 대상자가 한 명일 때만 그 사람 것으로 셈 (여러 명이면 아무에게도 세지 않음, 2026-11-23 점검)
@@ -77,10 +78,10 @@
     const checks = t ? t.checks.filter(c => c.status === 'answered').map(c => `<li>${c.phase === 99 ? '한 번 더' : c.phase + '시간'}: ${c.result === 'now' ? '<b>위험 신호</b>' : c.result === 'today' ? '오늘 진료 권유' : '이상 답 없음'}${c.answeredOn === 'family_phone' ? ' (가족이 대신 답함)' : c.answeredOn === 'detector_phone' ? ' (감지 폰에서 답함)' : ''}</li>`).join('') : '';
     return `<section class="rec-doc__inc">
       <div class="rec-inc__head"><div><p class="rec-inc__date">${UI.dateTime(x.detectedAt)}</p><h3>${esc(h ? Sel.homeName(h) : '집')} · ${esc(x.location || '')}</h3></div>
-        ${UI.RESULT_LABEL[x.result] ? `<span class="tag ${RESULT_TAG[x.result] || ''}">${esc(UI.RESULT_LABEL[x.result])}</span>` : ''}</div>
+        ${UI.resultLabel(x) ? `<span class="tag ${x.falseAlarm === true ? '' : RESULT_TAG[x.result] || ''}">${esc(UI.resultLabel(x))}</span>` : ''}</div>
       <table class="rec-doc__tbl">
         <tr><th>낙상 첫 감지 시각</th><td>${UI.dateTime(x.detectedAt)}${x.redetections ? ` · 다시 감지 ${x.redetections}번` : ''}</td></tr>
-        <tr><th>결과</th><td>${esc(RESULT[x.result] || '-')}${x.closedAt ? ` · ${UI.hm24(x.closedAt)}` : ''}</td></tr>
+        <tr><th>결과</th><td>${esc(x.falseAlarm === true ? '잘못 감지 (넘어지지 않음)' : RESULT[x.result] || '-')}${x.closedAt ? ` · ${UI.hm24(x.closedAt)}` : ''}</td></tr>
         <tr><th>쓰러져 있던 시간</th><td>${runs.length ? `${runs.map(r => (r[1] - r[0] < 1000 ? UI.clock(r[0]) : `${UI.clock(r[0])}~${UI.clock(r[1])}`)).join(', ')} <small>(${esc((ps.by || ['감지 폰']).join('·'))} 확인)</small>` : '확인된 기록 없음 <small>(감지 폰·카메라가 확인한 때만 적어요)</small>'}</td></tr>
         <tr><th>1시간 이상 못 일어남</th><td>${ynTag(lie.v)}${lie.how ? ` <small>(${esc(lie.how)})</small>` : ''}</td></tr>
         <tr><th>119</th><td>${calls || '직접 입력한 통화 기록 없음'}</td></tr>

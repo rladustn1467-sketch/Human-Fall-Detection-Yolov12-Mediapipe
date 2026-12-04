@@ -44,7 +44,7 @@ class InjuryTest(IncidentTestBase):
         v = self.view(self.a, iid)
         self.assertEqual((v["injury"]["state"], v["injury"]["answers"]["pain"]["answer"], v["injury"]["unconfirmed"]),
                          ("done", "hip_leg:little", []))
-        self.assertEqual(self.kinds(self.b), [])   # 가족 알림 전에 끝남
+        self.assertEqual(self.kinds(self.b), ["quiet_closed"])  # 2026-12-04 의도한 변경 (UX 점검 필4·필5): 가족 알림 전에 끝나도 요약 알림
 
     def test_getup_skipped_when_dizzy(self):
         iid = self.started()

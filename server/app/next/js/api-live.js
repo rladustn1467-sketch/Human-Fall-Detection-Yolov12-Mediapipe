@@ -27,12 +27,12 @@
         body: body === undefined ? undefined : JSON.stringify(body)
       });
     } catch (e) {
-      throw new FD.ApiError(0, '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.');
+      throw new FD.ApiError(0, '인터넷 연결이 끊겼어요. 연결을 확인하고 잠시 뒤 다시 시도해 주세요.');
     }
     let data = null;
     try { data = await res.json(); } catch (e) { /* 내용 없음 */ }
     if (!res.ok) {
-      const fallback = res.status >= 500 ? '서버가 잠시 응답하지 못했어요. 잠시 후 다시 시도해 주세요.' : '요청을 처리하지 못했어요.';
+      const fallback = res.status >= 500 ? '지금은 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.' : '요청을 처리하지 못했어요.';
       const message = data && typeof data.message === 'string' ? data.message : `${fallback} (HTTP ${res.status})`;
       throw new FD.ApiError(res.status, message, data && data.field);
     }

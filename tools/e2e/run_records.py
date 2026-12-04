@@ -75,7 +75,7 @@ def scenario(a, b, c):
     check("소방청 순서대로", all(x >= 0 for x in pos) and pos == sorted(pos), pos)
     check("주소가 없으면 '확인 안 됨'과 대신 말할 것", "확인 안 됨" in txt and "전봇대" in txt)
     # 4단계에서 자세 줄 문구가 바뀜 (자세 정보가 없으면 '(감지 이후 자세 정보 없음)'이 붙음): 두 문구를 각각 확인
-    check("현재 상태·기립 상태 미확인", "현재 상태 미확인" in txt and "기립 상태 미확인" in txt and "낙상 자세 아님" not in txt)
+    check("지금 모습·일어났는지 알 수 없음", "지금 모습은 알 수 없어요" in txt and "일어났는지는 앱이 알 수 없어요" in txt and "낙상 자세 아님" not in txt)   # 2026-12-04 의도한 변경 (UX 점검): 자세 문구 3-3
     check("답하지 않은 부상 항목은 '확인 안 됨'", "숨쉬기·가슴: 확인 안 됨" in txt, txt[:400])
     check("나이·지병 (그룹 공유 정보)", "만 " in txt and "고혈압" in txt)
     check("다른 사람 약은 본인만", "약 정보: 본인만 볼 수 있음" in txt)

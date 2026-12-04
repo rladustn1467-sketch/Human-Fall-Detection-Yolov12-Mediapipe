@@ -57,10 +57,10 @@
       const who = t.subjectId ? (t.subjectId === me.id ? '나' : `${esc(name(t.subjectId))}님`) : '넘어진 분';
       const cared = t.checks.some(c => c.answers && ['er', 'clinic'].includes(c.answers.care));
       return `<section class="fu-card${due ? ' fu-card--due' : ''}" aria-label="낙상 뒤 확인">
-        <p class="fu-card__head">${ic('stethoscope')} 낙상 뒤 확인 · ${who}</p>
+        <p class="fu-card__head">${ic('stethoscope')} ${who === '나' ? '내' : who + '의'} 낙상 뒤 확인</p>
         <p class="fu-card__sub">${UI.dateTime(x.detectedAt)} 낙상 · ${esc(x.location || '')}</p>
         ${cared ? '<p class="fu-card__note">의사 안내를 먼저 따르세요. 이 확인은 보조용이에요.</p>' : ''}
-        ${due ? `<p class="fu-card__now">${PHASE(due.phase)} 시간이에요${t.subjectId && t.subjectId !== me.id ? ' (대신 답할 수 있어요)' : ''}</p>
+        ${due ? `<p class="fu-card__now">${due.phase === 99 ? '한 번 더 확인할 때예요' : `${due.phase}시간 뒤 확인할 때예요`}${t.subjectId && t.subjectId !== me.id ? ' (대신 답할 수 있어요)' : ''}</p>
           <button class="btn btn--primary btn--block" data-action="fu.open" data-id="${due.id}">${ic('clipboard-check')} 지금 확인하기</button>`
           : next ? `<p class="fu-card__sub">다음 확인: ${UI.dateTime(next.dueAt)} (${PHASE(next.phase)})</p>` : ''}
         <div class="btn-pair" style="margin-top:10px">
@@ -97,7 +97,7 @@
     if (st === 'head') return `<h2 class="fu-q">넘어질 때 머리를 부딪히셨나요?</h2><p class="fu-hint">넘어진 직후에 확인되지 않아 여쭤봐요.</p>${choice('fu.head', { yes: '네', no: '아니요', unknown: '모르겠어요' }, d.head)}`;
     if (st === 'longlie') return `<h2 class="fu-q">넘어진 뒤 혼자 일어나기까지 1시간 넘게 걸렸나요?</h2><p class="fu-hint">의사가 보는 진료용 기록에 쓰여요.</p>${choice('fu.longlie', { yes: '네', no: '아니요', unknown: '모르겠어요' }, d.longLie)}`;
     if (st === 'red') {
-      return `<h2 class="fu-q">지금 아래 중 해당하는 것이 있나요?</h2><p class="fu-hint">해당하는 것을 모두 누르고 '다음'을 눌러 주세요. 없으면 '없어요'.</p>
+      return `<h2 class="fu-q">지금 아래 중 해당하는 것이 있나요?</h2><p class="fu-hint">해당하는 것을 모두 누르고 '다음'을 눌러 주세요. 없으면 '없어요'를 눌러 주세요.</p>
         <div class="fu-checks">${q.redFlags.map(k => `<button class="fu-check${d.red.has(k) ? ' is-on' : ''}" data-action="fu.red" data-v="${k}" aria-pressed="${d.red.has(k)}">${d.red.has(k) ? ic('square-check') : '<i class="fa-regular fa-square" aria-hidden="true"></i>'} ${esc(RED[k] || k)}</button>`).join('')}</div>
         <div class="btn-pair" style="margin-top:12px"><button class="btn btn--ghost btn--lg" data-action="fu.red-none">없어요</button>
           <button class="btn btn--primary btn--lg" data-action="fu.next" ${d.red.size ? '' : 'disabled'}>다음</button></div>`;

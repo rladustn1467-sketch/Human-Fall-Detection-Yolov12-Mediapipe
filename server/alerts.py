@@ -28,7 +28,13 @@ NOTIF_TEXT = {
     "self_ok": "{home} · {loc}: {name}님이 괜찮다고 응답했어요. 부상 확인을 하고 있어요",
     "injury_red": "{home} · {loc}: {name}님이 부상 확인에서 위험한 답을 했어요. 확인해 주세요",
     "injury_done": "{home} · {loc}: {name}님이 부상 확인을 마쳐 사고가 종료됐어요",
-    "injury_incomplete": "{home} · {loc}: 부상 확인을 마치지 않아 사고를 종료했어요",
+    "injury_incomplete": "{home} · {loc}: 부상 질문에 끝까지 답하지 않았어요. 괜찮은지 직접 연락해 보세요",   # UX 점검 3-2
+    # 가족 알림 전에 '괜찮아요'로 끝난 낙상도 가족이 알게 (UX 점검 필4, 2026-12-04)
+    "quiet_closed": "{home} · {loc}: 낙상이 감지됐지만 {name}님이 괜찮다고 답했어요. 안부를 여쭤 보세요",
+    "quiet_incomplete": "{home} · {loc}: 낙상이 감지됐고 {name}님이 괜찮다고 했지만 부상 질문에 끝까지 답하지 않았어요. 직접 연락해 보세요",
+    "checking_stale": "{home} · {loc}: {name}님이 확인을 맡은 지 15분이 지났어요. 아직 끝나지 않았으면 대신 확인해 주세요",
+    "retaken": "{home} · {loc}: {name}님이 대신 확인을 맡았어요",
+    "false_alarm": "{home} · {loc}: {name}님이 잘못 감지된 낙상 알림이라고 끝냈어요",
     "checked": "{home} · {loc}: {name}님이 확인하고 있어요",
     "closed": "{home} · {loc}: {name}님이 괜찮은 것을 확인하고 종료했어요",
     "reported": "{home} · {loc}: {name}님이 모의 119에 신고했어요",
@@ -194,7 +200,8 @@ def for_user(conn, user_id, group_id, names, limit):
         text = NOTIF_TEXT.get(r["kind"], r["kind"]).format(home=home, loc=r["location"] or r["detail"] or "",
                                                             name=names.get(r["actor_id"], "가족"), n=r["n"] or 1)
         out.append({"id": r["id"], "groupId": r["group_id"], "to": [user_id], "text": text, "at": r["created_at"],
-                    "kind": r["kind"], "incidentId": r["incident_id"], "read": r["read_at"] is not None})
+                    "kind": r["kind"], "incidentId": r["incident_id"], "read": r["read_at"] is not None,
+                    "homeId": home_id})   # 사고 없는 알림도 눌러서 그 집으로 (UX 점검 2026-12-03 권12)
     return out
 
 

@@ -176,10 +176,11 @@
       const ds = Sel.devices(h.id);
       const working = ds.filter(d => d.status === 'ok').length;
       const total = ds.length;
-      if (total === 0) return { kind: 'stop', working, total, title: '감지 중단', detail: '연결된 기기가 없어요' };
-      if (working === 0) return { kind: 'stop', working, total, title: '감지 중단', detail: '작동 중인 기기가 없어요' };
+      // 기기 0대는 고장이 아니라 할 일 (UX 점검 2026-12-03 2-4·권12): 'none'은 중립 색으로 표시
+      if (total === 0) return { kind: 'none', working, total, title: '기기 없음', detail: '감지 기기를 연결해 주세요' };
+      if (working === 0) return { kind: 'stop', working, total, title: '감지 중단', detail: '감지 중인 기기가 없어요' };
       if (working === total) return { kind: 'ok', working, total, title: '감지 중', detail: `기기 ${total}대 모두 정상` };
-      return { kind: 'warn', working, total, title: '주의', detail: `${working}/${total} 작동 중` };
+      return { kind: 'warn', working, total, title: '주의', detail: `${total}대 중 ${working}대만 감지 중이에요` };
     },
 
     /* 사고 */
@@ -498,6 +499,18 @@
         return true;
       });
     },
+    /* [잘못 감지됐어요]: 넘어지지 않았는데 감지된 경우 끝냄. 결과는 본인이면 self, 가족이면 family + falseAlarm 표시 */
+    falseAlarm(id, pid) {
+      return commit(st => {
+        const inc = st.incidents.find(i => i.id === id);
+        if (!inc || isTerminal(inc)) return false;
+        const p = person(st, pid), t = clockNow(st);
+        const victim = !!(p && p.isTarget && p.homeIds.includes(inc.homeId));
+        terminate(st, inc, { status: 'closed', result: victim ? 'self' : 'family', by: pid, at: t, text: `${p ? p.name : '가족'}님이 잘못 감지됐다고 알려 종료했어요` });
+        inc.falseAlarm = true; inc.falseAlarmBy = pid;
+        return true;
+      });
+    },
     /* E-05 [전송] — 이미 신고/종료되었으면 false (중복 방지) */
     report(id, pid, targetIds) {
       return commit(st => {
@@ -555,7 +568,7 @@
       }
       const t = new Date(lastOkAt);
       const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-      bar.textContent = `서버에 연결할 수 없어요 · 마지막 확인 ${hm}. 지금 보이는 상태가 최신이 아닐 수 있어요.`;
+      bar.textContent = `인터넷 연결이 끊겼어요 · 마지막 확인 ${hm}. 지금 보이는 상태가 최신이 아닐 수 있어요. 급하면 직접 전화해 보세요.`;
     }
     async function refreshFromServer(force) {
       if (!state || refreshing || (!force && document.visibilityState === 'hidden')) return;
@@ -693,6 +706,7 @@
       async selfHelp(id) { return incidentCall(id, 'help'); },
       async takeOver(id) { return incidentCall(id, 'take-over'); },
       async closeChecked(id) { return incidentCall(id, 'close'); },
+      async falseAlarm(id) { return incidentCall(id, 'false-alarm'); },
       async report(id, pid, targetIds) { return incidentCall(id, 'report', { targetIds: targetIds || [] }); },
       async dismiss(id) { return incidentCall(id, 'dismiss'); },
       async markNotifsRead() { applyServer(await API.readNotifs()); },

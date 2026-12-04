@@ -244,7 +244,7 @@
   ];
 
   R.register('/settings/location', () => {
-    if (!enabled()) return `${UI.subHeader('가족에게 내 위치 공유')}<div class="empty" style="margin-top:60px">이 서버에서는 위치 공유를 쓸 수 없어요</div>`;
+    if (!enabled()) return `${UI.subHeader('가족에게 내 위치 공유')}<div class="empty" style="margin-top:60px">지금은 위치 공유를 쓸 수 없어요</div>`;
     return {
       html: `${UI.subHeader('가족에게 내 위치 공유')}<div class="page" id="loc-settings"><div class="empty">${ic('circle-notch')} 불러오는 중</div></div>`,
       mount: () => refreshStatus().then(updateScreen)
@@ -272,7 +272,7 @@
     const elsewhere = s.sharing ? `<div class="notice" style="margin-bottom:12px">${ic('circle-info')}<span>다른 기기에서 위치를 공유하고 있어요. 여기서 켜면 이 기기로 옮겨져요.</span></div>` : '';
     const denied = st.problem === 'denied' ? `<div class="notice notice--warn" style="margin-bottom:12px">${ic('location-crosshairs')}<span>위치${nativeShare() ? '·알림' : ''} 권한이 없어 공유를 멈췄어요. 휴대폰 설정 → 애플리케이션 → 이 앱 → 권한에서 허용해 주세요.</span></div>
       ${nativeShare() ? `<button class="btn btn--block" style="margin-bottom:12px" data-action="loc.appSettings">휴대폰 설정 열기</button>` : ''}` : '';
-    const pendingNote = st.native && st.native.pendingDelete ? `<p class="row__sub" style="margin-bottom:12px">${ic('cloud-arrow-up')} 끄기는 됐어요. 인터넷이 연결되면 서버의 위치도 지워요.</p>` : '';
+    const pendingNote = st.native && st.native.pendingDelete ? `<p class="row__sub" style="margin-bottom:12px">${ic('cloud-arrow-up')} 끄기는 됐어요. 인터넷이 연결되면 저장된 위치도 지워요.</p>` : '';
     return `${elsewhere}${denied}${pendingNote}
       <div class="card loc-consent"><h2>위치 공유 안내</h2>
         <ul>${CONSENT.map(([i, t]) => `<li>${ic(i)}<span>${typeof t === 'function' ? t() : t}</span></li>`).join('')}</ul>
@@ -367,7 +367,7 @@
         try { setStatus(await FD.API.locationStop()); toast('위치 공유를 껐어요.'); }
         catch (e) {
           setStatus(Object.assign({}, st.status || {}, { sharing: false, thisDevice: false }));
-          toast('위치 공유를 껐어요. 인터넷이 연결되면 서버의 위치도 지워요.');
+          toast('위치 공유를 껐어요. 인터넷이 연결되면 저장된 위치도 지워요.');
         }
       });
       updateScreen();
@@ -402,7 +402,7 @@
   const map = { leaflet: null, markers: {}, timer: null, fitted: false };
 
   R.register('/family/map', () => {
-    if (!enabled()) return `${UI.subHeader('가족 위치 지도')}<div class="empty" style="margin-top:60px">이 서버에서는 위치 공유를 쓸 수 없어요</div>`;
+    if (!enabled()) return `${UI.subHeader('가족 위치 지도')}<div class="empty" style="margin-top:60px">지금은 위치 공유를 쓸 수 없어요</div>`;
     return {
       html: `${UI.subHeader('가족 위치 지도', { right: `<button class="icon-btn" data-action="loc.settings" aria-label="내 위치 공유 설정">${ic('sliders')}</button>` })}<div class="page page--tight" id="loc-map-page"><div class="empty">${ic('circle-notch')} 불러오는 중</div></div>`,
       mount: () => { closeMap(); loadFamily(); }
@@ -438,7 +438,7 @@
   function personState(p) {
     if (p.lat == null) return { cls: 'wait', text: '위치를 기다리는 중' };
     const age = Date.now() - p.updatedAt;
-    if (age > STALE_MS) return { cls: 'stale', text: `${ago(p.updatedAt)} · 업데이트 멈춤 (25분 넘게 새 위치가 없음: 앱이 닫혀 있거나 위치를 찾지 못함)` };
+    if (age > STALE_MS) return { cls: 'stale', text: `${ago(p.updatedAt)} · 25분 넘게 새 위치가 없어요` };
     return { cls: 'fresh', text: ago(p.updatedAt) };
   }
 

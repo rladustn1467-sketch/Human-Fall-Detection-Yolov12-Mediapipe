@@ -152,7 +152,8 @@ for (const name of ["emergency.js", "followup.js", "records.js", "home.js", "fam
 }
 for (const name of ["family.js", "onboarding.js"]) {
   const src = await (await fetch(`${BASE}/app/next/js/${name}`)).text();
-  check(`${name}: 주소 안내는 '모의 119' 기준`, src.includes("모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요") && !/119 신고가 필요할 때 이 주소가 전달돼요/.test(src));
+  // 2026-12-04 의도한 변경 (UX 점검 3-2): 자동 전달을 약속하지 않고, 앱이 보여 주기만 한다고 안내
+  check(`${name}: 주소 안내는 실제 동작 기준`, src.includes("119에 전화할 때 앱이 이 주소를 보여 줘요.") && !/119 신고가 필요할 때 이 주소가 전달돼요/.test(src));
 }
 const failed = results.filter((l) => l.startsWith("FAIL")).length;
 console.log(`${results.length - failed} PASS / ${failed} FAIL`);

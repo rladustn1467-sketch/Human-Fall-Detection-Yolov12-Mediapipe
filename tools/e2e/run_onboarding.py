@@ -93,8 +93,21 @@ def logout():
 
 def creator_flow():
     signup("만든사람", "010-0000-3001")
-    do("c('group.create');await w(900);c('ob.toAsk')")
+    do("c('group.create');await w(900)")
+    # 2026-12-04 UX 점검 F5·권3: 초대 화면에 다시 들어와도 코드가 바뀌지 않음 (이미 보낸 코드가 무효가 되지 않게)
+    code0 = state()["groups"][0]["invite"]["code"]
+    shown0 = ev("document.getElementById('inv-code').getAttribute('aria-label')")
+    do("c('ob.toAsk')")
     check("초대 화면은 뒤로 가도 그룹을 다시 만들지 않음", do("location.hash='#/ob/group'") == "#/ob/invite")
+    time.sleep(1)
+    code1 = state()["groups"][0]["invite"]["code"]
+    shown1 = ev("document.getElementById('inv-code').getAttribute('aria-label')")
+    check("초대 화면에 다시 들어와도 같은 코드", code1 == code0 and shown0 == shown1 == f"초대 코드 {code0}", [code0, code1, shown0, shown1])
+    do("c('invite.renew');await w(600)")
+    check("새 코드 만들기는 먼저 확인", "전에 보낸 코드는 쓸 수 없어요" in text())
+    do("document.querySelector('[data-action=\"confirm.yes\"]').click();await w(1500)")
+    code2 = state()["groups"][0]["invite"]["code"]
+    check("확인하면 새 코드", code2 != code0 and ev("document.getElementById('inv-code').getAttribute('aria-label')") == f"초대 코드 {code2}", [code0, code2])
     do("c('ob.toAsk')")
     do("c('ask.yes')")
     do("s('info-birth','19500315');c('info.next')")
@@ -153,7 +166,23 @@ def creator_flow():
     check("새로고침 뒤 수정해도 집은 하나", len(s["homes"]) == 1 and s["homes"][0]["address"] == "서울 다시 고친 주소 5", s["homes"][0]["address"])
     check("새로고침 뒤 저장해도 건강 정보 유지", who.get("birth") == "1950-03-15", who.get("birth"))
     do("c('flow.finish');await w(900)")
-    return s["groups"][0]["invite"]["code"], home
+    # 2026-12-04 UX 점검 2-4·권12·권5: 기기 0대는 고장이 아니라 할 일, 혼자인 그룹은 알림 받을 가족이 없다고 안내
+    do("location.hash='#/';await w(1200)")
+    t = text()
+    hero = ev("(document.querySelector('.home-hero__t')||{}).innerText||''")
+    check("기기 0대: 홈 요약 '감지 기기를 연결해 주세요'", hero == "감지 기기를 연결해 주세요", hero)
+    check("기기 0대: 집 카드는 '기기 없음' (감지 중단 아님)", "기기 없음 · 감지 기기를 연결해 주세요" in t and "감지 중단" not in t
+          and ev("!!document.querySelector('.det-home--none .det-ic--none')") is True, t[t.find("감지 현황"):][:200])
+    check("관리자 할 일: 우리 집 감지 기기를 연결해 주세요", "우리 집 감지 기기를 연결해 주세요" in t)
+    check("혼자인 그룹: 알림 받을 가족이 없어요 · 가족 초대하기", "우리 집: 넘어졌을 때 알림을 받을 가족이 없어요 · 가족 초대하기" in t)
+    check("감지 대상자 본인에게는 휴대폰 알림 안내 없음", "휴대폰 알림을 받을 수 없어요" not in t)
+    check("알림 받을 가족 경고를 누르면 초대 화면 (코드 그대로)",
+          do("c('todo.invite');await w(1200)") == "#/family/invite" and state()["groups"][0]["invite"]["code"] == code2)
+    do("location.hash='#/';await w(1200);c('todo.device');await w(1200)")
+    check("기기 연결 할 일을 누르면 기기 추가 화면", len(ev("(document.getElementById('sheet-root')||{}).innerText||''") or "") > 0)
+    do("location.hash='#/';location.reload()")
+    time.sleep(2)
+    return code2, home
 
 
 def member_flow(code, family_home):

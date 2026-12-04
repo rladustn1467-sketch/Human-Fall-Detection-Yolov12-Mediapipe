@@ -32,6 +32,7 @@ INJURY_CLOSE_MS = 10 * 60_000   # '괜찮아요' 뒤 부상 질문을 끝내지 
 AUTO_REPORT_MS = 180_000    # 가족 알림(무응답·도움 요청) 후 자동 신고(모의)까지
 LATE_MS = 5_000             # 예정 시각보다 이만큼 넘게 늦게 처리되면 (서버가 꺼져 있었음 등) 기록에 표시
 CHECKING_REMIND_MS = 30 * 60_000   # 확인 중이 이만큼 이어질 때마다 확인 중인 가족에게 다시 알림 (사용자 결정 2026-10-29)
+CHECKING_STALE_MS = 15 * 60_000    # '제가 확인할게요' 뒤 이만큼 끝나지 않으면 다른 가족에게 알리고 대신 맡을 수 있게 (UX 점검 필5, 2026-12-04)
 TERMINAL = ("closed", "reported")
 OPEN_STATUSES = ("detected", "no_response", "help", "checking")
 LOCATION_MAX = 20
@@ -178,9 +179,10 @@ def tick(conn, now=None):
                   AND EXISTS (SELECT 1 FROM incident_injury_checks c WHERE c.incident_id = incidents.id AND c.state = 'asking'))
               OR (status IN ('no_response', 'help') AND auto_report_at IS NOT NULL AND auto_report_at <= ?)
               OR (status = 'checking' AND checked_at + ? <= ?)
+              OR (status = 'checking' AND checked_at + ? <= ?)
               OR (status = 'checking' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = incidents.checked_by
                                                       AND u.group_id = incidents.group_id))""",
-        (SELF_WINDOW_MS, now, INJURY_CLOSE_MS, now, now, CHECKING_REMIND_MS, now)).fetchall()
+        (SELF_WINDOW_MS, now, INJURY_CLOSE_MS, now, now, CHECKING_REMIND_MS, now, CHECKING_STALE_MS, now)).fetchall()
     for row in due:
         try:   # 사고 하나의 오류가 다른 집의 시간 처리를 막지 않게 사고마다 따로 처리
             changed += _tick_one(conn, row["id"], now)
@@ -225,6 +227,8 @@ def _tick_one(conn, incident_id, now):
             changed += 1
         if inc["status"] == "checking" and _checking_reminder(conn, inc, now):
             changed += 1
+        if inc["status"] == "checking" and _checking_stale(conn, inc, now):
+            changed += 1
     return changed
 
 
@@ -259,6 +263,24 @@ def _checking_reminder(conn, inc, now):
     _log(conn, inc["id"], at, "checking_reminder", inc["checked_by"], due, late=now - at > LATE_MS)
     _notify(conn, inc, [inc["checked_by"]], "checking_reminder", None, now, n=due)
     _push(conn, inc, [inc["checked_by"]], "checking_reminder", now, n=due)
+    return True
+
+
+def _checking_stale(conn, inc, now):
+    """15 minutes after a member took over without ending it: tell the other members once (per take-over) that it is
+    still open, so that someone else can take over (UX 점검 필5). The member checking keeps the 30-minute reminders."""
+    if now - inc["checked_at"] < CHECKING_STALE_MS:
+        return False
+    if conn.execute("SELECT 1 FROM incident_log WHERE incident_id = ? AND action = 'checking_stale' AND at >= ?",
+                    (inc["id"], inc["checked_at"])).fetchone():
+        return False
+    at = inc["checked_at"] + CHECKING_STALE_MS
+    n = conn.execute("SELECT COUNT(*) FROM incident_log WHERE incident_id = ? AND action = 'checking_stale'",
+                     (inc["id"],)).fetchone()[0] + 1
+    _log(conn, inc["id"], at, "checking_stale", inc["checked_by"], n, late=now - at > LATE_MS)
+    others = [u for u in _members(conn, inc["group_id"]) if u != inc["checked_by"]]
+    _notify(conn, inc, others, "checking_stale", inc["checked_by"], now, n=n)
+    _push(conn, inc, others, "checking_stale", now, n=n)
     return True
 
 
@@ -348,6 +370,11 @@ def close_self_in_transaction(conn, inc, user_id, now, action):
     _log(conn, inc["id"], now, action, by)
     if inc["family_notified_at"]:
         _notify_family(conn, inc, action, by, now)
+    else:
+        # 2026-12-04 (UX 점검 필4): 가족에게 알리기 전에 '괜찮아요'와 질문만으로 끝나도 가족이 알게 함 (보통 알림)
+        quiet = "quiet_closed" if action == "injury_done" else "quiet_incomplete"
+        _notify_family(conn, inc, quiet, by, now)
+        _push(conn, inc, _family(conn, inc), "fall_summary", now)
 
 
 def raise_help_in_transaction(conn, inc, user_id, now, kind="injury_red"):
@@ -412,14 +439,20 @@ def take_over(conn, user_id, incident_id, now=None):
         if me["id"] in _victims(conn, inc["home_id"]):
             raise AccountError(403, "낙상 대상자는 '괜찮아요' 또는 '도움이 필요해요'로 응답해 주세요.")
         _ended(inc)
+        retake = False
         if inc["status"] == "checking":
-            raise AccountError(409, "이미 다른 가족이 확인하고 있어요.")
+            if inc["checked_by"] == me["id"]:
+                return
+            if now - inc["checked_at"] < CHECKING_STALE_MS:
+                raise AccountError(409, "이미 다른 가족이 확인하고 있어요.")
+            retake = True   # 15분 넘게 끝나지 않은 확인은 다른 가족이 대신 맡을 수 있음 (UX 점검 필5)
         if inc["status"] == "detected":
             raise AccountError(409, "아직 가족 알림 전이에요.")
         conn.execute("""UPDATE incidents SET status = 'checking', checked_by = ?, checked_at = ?, auto_report_at = NULL,
                         updated_at = ? WHERE id = ?""", (me["id"], now, now, inc["id"]))
-        _log(conn, inc["id"], now, "checked", me["id"])
-        _notify(conn, inc, [u for u in _members(conn, inc["group_id"]) if u != me["id"]], "checked", me["id"], now)
+        _log(conn, inc["id"], now, "retaken" if retake else "checked", me["id"])
+        _notify(conn, inc, [u for u in _members(conn, inc["group_id"]) if u != me["id"]], "retaken" if retake else "checked",
+                me["id"], now)
 
 
 def close_checked(conn, user_id, incident_id, now=None):
@@ -433,6 +466,32 @@ def close_checked(conn, user_id, incident_id, now=None):
         _terminate(conn, inc, "closed", "family", me["id"], now, inc["response"])
         _log(conn, inc["id"], now, "closed", me["id"])
         _notify(conn, inc, [u for u in _members(conn, inc["group_id"]) if u != me["id"]], "closed", me["id"], now)
+
+
+def false_alarm(conn, user_id, incident_id, now=None):
+    """'잘못 감지됐어요' during an incident (UX 점검 권1, 2026-12-04): the person of that home, or a family member (while a
+    member is checking: only that member, or anyone after CHECKING_STALE_MS). Ends the incident as closed with the false
+    alarm recorded (result stays 'self'/'family' by who pressed; the DB result list is not changed). No follow-up checks.
+    The others are told; those who already got the family alert also get a normal push."""
+    now = now_ms() if now is None else now
+    with db.transaction(conn):
+        me, inc = _load(conn, user_id, incident_id)
+        _ended(inc)
+        victim = me["id"] in _victims(conn, inc["home_id"])
+        if inc["status"] == "checking" and inc["checked_by"] != me["id"] and now - inc["checked_at"] < CHECKING_STALE_MS:
+            raise AccountError(409, "다른 가족이 확인하고 있어요. 그 가족이 끝낼 수 있어요.")
+        conn.execute("UPDATE incidents SET false_alarm_by = ?, false_alarm_at = ? WHERE id = ?", (me["id"], now, inc["id"]))
+        conn.execute("UPDATE incident_injury_checks SET state = 'incomplete', ended_at = ? WHERE incident_id = ? AND state = 'asking'",
+                     (now, inc["id"]))
+        conn.execute("""UPDATE incidents SET status = 'closed', result = ?, closed_at = ?, closed_by = ?, auto_report_at = NULL,
+                        response = ?, updated_at = ? WHERE id = ?""",
+                     ("self" if victim else "family", now, me["id"], _response_for(inc, now) if victim else (inc["response"] or "none"),
+                      now, inc["id"]))
+        _log(conn, inc["id"], now, "false_alarm", me["id"])
+        others = [u for u in _members(conn, inc["group_id"]) if u != me["id"]]
+        _notify(conn, inc, others, "false_alarm", me["id"], now)
+        if inc["family_notified_at"]:
+            _push(conn, inc, [u for u in _family(conn, inc) if u != me["id"]], "false_alarm", now)
 
 
 def report(conn, user_id, incident_id, target_ids=None, now=None):
@@ -493,7 +552,7 @@ LOG_TEXT = {
     "self_ok": "{name}님이 괜찮다고 응답했어요",
     "injury_red": "{name}님이 부상 확인에서 위험한 답을 해 가족에게 알렸어요",
     "injury_done": "{name}님이 부상 확인을 마쳐 사고가 종료됐어요",
-    "injury_incomplete": "부상 확인을 마치지 않아 10분 뒤 사고를 종료했어요",
+    "injury_incomplete": "부상 질문에 끝까지 답하지 않아 10분 뒤 알림을 끝냈어요",   # UX 점검 3-2
     "help": "{name}님이 도움이 필요하다고 응답했어요 ({n}번째)",
     "checked": "{name}님이 확인했어요",
     "closed": "{name}님이 괜찮은 것을 확인하고 종료했어요",
@@ -502,8 +561,11 @@ LOG_TEXT = {
     "call119_pressed": "{name}님이 모의 119 전화 버튼을 눌렀어요 (실제로 전화가 걸리지 않아요)",
     "followup_symptom": "{name}님이 낙상 뒤 '증상이 생겼어요'를 눌렀어요",
     "device_help": "감지 폰에서 도움을 요청해 가족에게 알렸어요",
+    "checking_stale": "{name}님이 확인을 맡은 지 15분이 지나 다른 가족에게도 알렸어요",
+    "retaken": "{name}님이 대신 확인을 맡았어요",
+    "false_alarm": "{name}님이 잘못 감지된 알림이라고 끝냈어요",
 }
-LATE_SUFFIX = " (서버가 늦게 처리했어요)"
+LATE_SUFFIX = " (알림이 늦게 처리됐어요)"   # UX 점검 3-4: '서버' 같은 내부 표현을 쓰지 않음
 
 
 def _names(conn, group_id):
@@ -532,6 +594,8 @@ def _incident_dict(conn, inc, names, viewer_id=None):
         "familyNotifiedAt": inc["family_notified_at"], "helpTimes": helps, "autoReportAt": inc["auto_report_at"],
         "checkedBy": inc["checked_by"], "checkedAt": inc["checked_at"],
         "closedAt": inc["closed_at"], "closedBy": inc["closed_by"], "result": inc["result"],
+        "falseAlarm": bool(inc["false_alarm_at"]), "falseAlarmBy": inc["false_alarm_by"],
+        "staleAfter": CHECKING_STALE_MS,
         "reportedBy": inc["reported_by"], "reportedAt": inc["reported_at"], "reportedTargetIds": targets,
         "reportKind": inc["report_kind"], "recognizedId": inc["recognized_id"],
         "source": inc["source"], "dismissed": dismissed, "log": log, "photos": photos,

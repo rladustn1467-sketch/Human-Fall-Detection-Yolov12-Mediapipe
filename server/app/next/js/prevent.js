@@ -44,27 +44,66 @@
   const BAL = ['두 발을 나란히 붙이고 서기', '한 발의 안쪽 가운데를 다른 발 엄지발가락에 붙이고 서기 (반 일렬)', '한 발을 다른 발 바로 앞에 일렬로 놓고 서기', '한 발로 서기 (편한 발 하나로)'];
   const OL_LEVEL = { low: '위험 낮음', caution: '주의', high: '위험 높음' };   // 질병관리청: 30초 이상 / 10~30초 / 10초 미만
   const OL_TRIALS = [['right', 0, '오른발로 서기 1번째'], ['left', 0, '왼발로 서기 1번째'], ['right', 1, '오른발로 서기 2번째'], ['left', 1, '왼발로 서기 2번째']];
-  /* 동작 그림 (앱이 직접 그린 선 그림). 발은 위에서 본 모습이고 위쪽이 앞이에요 */
-  const foot = (x, y, dash) => `<g${dash ? ' stroke-dasharray="4 3" opacity=".55"' : ''}><ellipse cx="${x}" cy="${y}" rx="9" ry="21" fill="${dash ? 'none' : 'var(--primary-l, #dbe8ff)'}" stroke="var(--primary-d, #1d4ed8)" stroke-width="2"/><circle cx="${x}" cy="${y - 15}" r="3" fill="var(--primary-d, #1d4ed8)"/></g>`;
-  const svgBox = (vb, label, body) => `<svg class="pv-pic" viewBox="${vb}" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
-  const ahead = '<text x="8" y="16" font-size="11" fill="currentColor">↑ 앞</text>';
+  /* 동작 그림: 시연 카메라 화면(demo.js)과 같은 그림체로 앱이 직접 그린 그림 (사진·저작권 자료 없음, 2026-12-04 사용자 요청).
+     색: 피부 #e2bb9c, 흰머리 #c9c6c0, 웃옷 #5d6f8f, 바지 #3f4d63, 신발 #2b2f36. 발 그림은 위에서 본 모습이고 위쪽이 앞이에요 */
+  const C = { skin: '#e2bb9c', hair: '#c9c6c0', shirt: '#5d6f8f', sleeve: '#55688a', pants: '#3f4d63', shoe: '#2b2f36', wood: '#a7774f' };
+  const svgBox = (vb, label, body) => `<svg class="pv-pic pv-pic--scene" viewBox="${vb}" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  // 방 배경: 벽·바닥·걸레받이·빛 (id 는 그림마다 달라야 하므로 접두어)
+  const room = (k, w, h, floorY) => `<defs>
+      <linearGradient id="${k}w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ece6dc"/><stop offset="1" stop-color="#d8d0c4"/></linearGradient>
+      <linearGradient id="${k}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c49a72"/><stop offset="1" stop-color="#94704f"/></linearGradient>
+      <radialGradient id="${k}l" cx=".3" cy=".2" r=".9"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+    <rect width="${w}" height="${h}" fill="url(#${k}w)"/><rect y="${floorY}" width="${w}" height="${h - floorY}" fill="url(#${k}f)"/>
+    ${Array.from({ length: 6 }, (_, i) => `<line x1="${i * w / 5}" y1="${floorY}" x2="${i * w / 5 - 30}" y2="${h}" stroke="#000" stroke-opacity=".07"/>`).join('')}
+    <rect y="${floorY - 4}" width="${w}" height="5" fill="#f3eee6"/>`;
+  const light = (k, w, h) => `<rect width="${w}" height="${h}" fill="url(#${k}l)"/>`;
+  const shadow = (cx, cy, rx) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${rx / 6}" fill="#000" opacity=".18"/>`;
+  const headG = (x, y) => `<circle cx="${x}" cy="${y}" r="11" fill="${C.skin}"/><path d="M${x - 11} ${y - 3} q11 -14 22 0 q-2 -9 -11 -10 q-9 1 -11 10z" fill="${C.hair}"/>`;
+  const label = (x, y, t) => `<g><rect x="${x - t.length * 6 - 8}" y="${y - 13}" width="${t.length * 12 + 16}" height="19" rx="9.5" fill="#fff" opacity=".9"/><text x="${x}" y="${y + 1}" font-size="12" font-weight="700" text-anchor="middle" fill="#2c3b41">${t}</text></g>`;
+  // 옆에서 본 나무 의자 (x: 앞쪽 다리, 사람은 오른쪽을 봄)
+  const chairSide = (x, y) => `<g><rect x="${x - 44}" y="${y - 58}" width="7" height="62" rx="3" fill="#7c5536"/><rect x="${x - 46}" y="${y}" width="50" height="8" rx="3" fill="${C.wood}"/>
+    <rect x="${x - 42}" y="${y + 8}" width="5" height="40" fill="#7c5536"/><rect x="${x - 4}" y="${y + 8}" width="5" height="40" fill="#7c5536"/></g>`;
+  // 앉은 사람 (의자 위, 팔을 가슴에 엇갈려 모음)
+  const sitting = (x, y) => `<g>${shadow(x - 6, y + 50, 30)}
+    <rect x="${x - 34}" y="${y - 50}" width="26" height="46" rx="11" fill="${C.shirt}"/>${headG(x - 21, y - 62)}
+    <rect x="${x - 30}" y="${y - 8}" width="40" height="13" rx="6" fill="${C.pants}"/><rect x="${x + 2}" y="${y - 2}" width="11" height="48" rx="5" fill="${C.pants}"/>
+    <rect x="${x - 2}" y="${y + 44}" width="20" height="8" rx="4" fill="${C.shoe}"/>
+    <rect x="${x - 38}" y="${y - 36}" width="32" height="8" rx="4" fill="${C.sleeve}" transform="rotate(-18 ${x - 22} ${y - 32})"/>
+    <rect x="${x - 38}" y="${y - 34}" width="32" height="8" rx="4" fill="#4c5d7c" transform="rotate(18 ${x - 22} ${y - 30})"/></g>`;
+  // 선 사람 (앞에서 본 모습). arms: 'cross' 가슴에 모음, 'out' 양옆으로 벌림. lift: 'left'|'right' 그 발을 듦
+  const standing = (x, floor, arms, lift) => {
+    const hip = floor - 62, lh = lift === 'left' ? 20 : 0, rh = lift === 'right' ? 20 : 0;
+    const leg = (dx, up) => up
+      ? `<rect x="${x + dx}" y="${hip}" width="11" height="${58 - up}" rx="5" fill="${C.pants}"/><rect x="${x + dx - 2}" y="${floor - 8 - up}" width="15" height="9" rx="4" fill="${C.shoe}"/>`
+      : `<rect x="${x + dx}" y="${hip}" width="11" height="58" rx="5" fill="${C.pants}"/><rect x="${x + dx - 2}" y="${floor - 8}" width="15" height="9" rx="4" fill="${C.shoe}"/>`;
+    const armsSvg = arms === 'out'
+      ? `<rect x="${x - 52}" y="${hip - 50}" width="42" height="9" rx="4.5" fill="${C.sleeve}"/><rect x="${x + 10}" y="${hip - 50}" width="42" height="9" rx="4.5" fill="${C.sleeve}"/><circle cx="${x - 53}" cy="${hip - 45.5}" r="5" fill="${C.skin}"/><circle cx="${x + 53}" cy="${hip - 45.5}" r="5" fill="${C.skin}"/>`
+      : `<rect x="${x - 15}" y="${hip - 40}" width="30" height="8" rx="4" fill="${C.sleeve}" transform="rotate(-16 ${x} ${hip - 36})"/><rect x="${x - 15}" y="${hip - 38}" width="30" height="8" rx="4" fill="#4c5d7c" transform="rotate(16 ${x} ${hip - 34})"/>`;
+    return `<g>${shadow(x, floor + 1, 24)}${leg(-12, lh)}${leg(1, rh)}<rect x="${x - 15}" y="${hip - 56}" width="30" height="60" rx="12" fill="${C.shirt}"/>${headG(x, hip - 68)}${armsSvg}</g>`;
+  };
+  const CHAIR_PIC = svgBox('0 0 320 190', '팔을 가슴에 모으고 의자에 앉았다가 완전히 일어서는 모습',
+    room('pc', 320, 190, 148) + chairSide(86, 104) + sitting(88, 104)
+    + `<path d="M150 96 h22 m-8 -8 l8 8 l-8 8" fill="none" stroke="#2c3b41" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>`
+    + chairSide(262, 104) + standing(252, 152, 'cross') + light('pc', 320, 190) + label(70, 178, '1. 앉기') + label(250, 178, '2. 완전히 서기'));
+  // 위에서 본 신발 한 짝 (x, y: 가운데). ghost: 든 발(흐리게)
+  const shoe = (x, y, ghost) => `<g${ghost ? ' opacity=".35"' : ''}>${ghost ? '' : `<ellipse cx="${x + 3}" cy="${y + 4}" rx="13" ry="29" fill="#000" opacity=".15"/>`}
+    <rect x="${x - 12}" y="${y - 28}" width="24" height="56" rx="12" fill="${C.shoe}"/><rect x="${x - 8}" y="${y - 20}" width="16" height="30" rx="8" fill="#4a5260"/>
+    <path d="M${x - 5} ${y - 12} h10 M${x - 5} ${y - 6} h10 M${x - 5} ${y} h10" stroke="#c9ced6" stroke-width="1.6" stroke-linecap="round"/>
+    <rect x="${x - 12}" y="${y + 14}" width="24" height="14" rx="7" fill="#20242a"/></g>`;
+  const floorTop = k => `<defs><linearGradient id="${k}f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9a27a"/><stop offset="1" stop-color="#a27a56"/></linearGradient></defs>
+    <rect width="200" height="150" fill="url(#${k}f)"/>${[0, 1, 2, 3, 4].map(i => `<line x1="${i * 44 + 14}" y1="0" x2="${i * 44 + 14}" y2="150" stroke="#000" stroke-opacity=".08" stroke-width="2"/>`).join('')}
+    <g><rect x="8" y="8" width="44" height="20" rx="10" fill="#fff" opacity=".9"/><text x="30" y="22" font-size="12" font-weight="700" text-anchor="middle" fill="#2c3b41">↑ 앞</text></g>`;
   const BAL_PIC = [
-    svgBox('0 0 120 110', '두 발을 나란히 붙인 모습', ahead + foot(49, 58) + foot(71, 58)),
-    svgBox('0 0 120 110', '한 발의 가운데가 다른 발 엄지 옆에 오도록 반쯤 앞에 둔 모습', ahead + foot(51, 72) + foot(70, 51)),
-    svgBox('0 0 120 110', '한 발 뒤꿈치를 다른 발 발끝에 붙여 일렬로 둔 모습', ahead + foot(60, 79) + foot(60, 35)),
-    svgBox('0 0 120 110', '한 발로 서고 다른 발은 든 모습', ahead + foot(52, 58) + foot(74, 58, true) + '<text x="86" y="100" font-size="11" fill="currentColor">들기</text>'),
+    svgBox('0 0 200 150', '두 발을 나란히 붙인 모습', floorTop('pb1') + shoe(87, 80) + shoe(113, 80)),
+    svgBox('0 0 200 150', '한 발의 안쪽 가운데가 다른 발 엄지발가락 옆에 오도록 반쯤 앞에 둔 모습', floorTop('pb2') + shoe(88, 96) + shoe(113, 62)),
+    svgBox('0 0 200 150', '한 발 뒤꿈치를 다른 발 발끝에 붙여 일렬로 둔 모습', floorTop('pb3') + shoe(100, 108) + shoe(100, 50)),
+    svgBox('0 0 200 150', '한 발로 서고 다른 발은 바닥에서 든 모습', floorTop('pb4') + shoe(88, 80) + shoe(118, 74, true) + label(150, 132, '들기')),
   ];
-  const line = (x1, y1, x2, y2, o) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="${(o && o.w) || 3}" stroke-linecap="round"${o && o.op ? ` opacity="${o.op}"` : ''}/>`;
-  const head = (x, y) => `<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="currentColor" stroke-width="3"/>`;
-  const chair = (x, op) => line(x, 72, x + 36, 72, { op }) + line(x, 72, x, 38, { op }) + line(x + 2, 72, x + 2, 100, { op, w: 2 }) + line(x + 34, 72, x + 34, 100, { op, w: 2 });
-  const CHAIR_PIC = svgBox('0 0 200 122', '팔을 가슴에 모으고 의자에 앉았다가 완전히 일어서는 모습',
-    chair(36) + head(52, 30) + line(52, 38, 52, 68) + line(52, 68, 74, 68) + line(74, 68, 74, 100) + line(44, 46, 60, 54) + line(60, 46, 44, 54)
-    + '<path d="M92 60 h18 m-6 -6 l6 6 l-6 6" fill="none" stroke="currentColor" stroke-width="2"/>'
-    + chair(110, .35) + head(156, 14) + line(156, 22, 156, 60) + line(156, 60, 150, 100) + line(156, 60, 162, 100) + line(148, 30, 164, 38) + line(164, 30, 148, 38)
-    + '<text x="44" y="117" font-size="11" fill="currentColor">앉기</text><text x="128" y="117" font-size="11" fill="currentColor">완전히 서기</text>');
-  const ONELEG_PIC = svgBox('0 0 160 115', '두 팔을 양옆으로 벌리고 한 발을 바닥에서 15cm쯤 든 모습',
-    head(80, 14) + line(80, 22, 80, 62) + line(80, 34, 48, 42) + line(80, 34, 112, 42) + line(80, 62, 80, 104) + line(80, 62, 96, 78) + line(96, 78, 92, 90)
-    + line(36, 105, 124, 105, { w: 2, op: .5 }) + '<line x1="104" y1="90" x2="104" y2="104" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/><text x="108" y="100" font-size="10" fill="currentColor">15cm</text>');
+  const ONELEG_PIC = svgBox('0 0 240 200', '두 팔을 양옆으로 벌리고 한 발을 바닥에서 15cm쯤 든 모습',
+    room('po', 240, 200, 160) + `<g opacity=".9"><rect x="186" y="96" width="7" height="66" rx="3" fill="#7c5536"/><rect x="176" y="118" width="46" height="8" rx="3" fill="${C.wood}"/><rect x="214" y="126" width="5" height="36" fill="#7c5536"/></g>`
+    + standing(110, 164, 'out', 'right')
+    + `<path d="M138 144 v20 M133 144 h10 M133 164 h10" stroke="#2c3b41" stroke-width="2" opacity=".75"/>` + label(178, 158, '15cm')
+    + light('po', 240, 200) + label(110, 190, '선 발은 움직이지 않아요'));
   const flow = (p, main, foot) => `<div class="pv-flow">${p === null ? '' : `<div class="pv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p * 100)}"><b style="width:${Math.round(p * 100)}%"></b></div>`}
     <div class="pv-flow__main">${main}</div><div class="pv-flow__foot">${foot}</div></div>`;
   const sec = v => `${Number.isInteger(v) ? v : v.toFixed(1)}초`;

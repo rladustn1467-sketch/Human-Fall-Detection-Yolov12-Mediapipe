@@ -66,7 +66,7 @@
       <div class="brand"><span class="brand__mark">${ic('shield-heart')}</span>지킴이</div>
       <div class="hero-art"><i class="fa-solid fa-house-medical" aria-hidden="true"></i><p>일상 속 낙상 사고에<br>대비하세요.</p></div>
       <h1 class="ob__title">계정을 만들어 주세요</h1>
-      <p class="ob__sub">사용하시는 분의 이름, 휴대전화 번호, 비밀번호를 입력해 주세요.</p>
+      <p class="ob__sub">이 휴대폰을 쓰는 분의 이름과 번호, 비밀번호를 입력해 주세요.</p>
       <form class="ob__form" id="signup-form" novalidate>
         ${field({ id: 'su-name', label: '이름', placeholder: '예) 홍길동', autocomplete: 'name', maxlength: 20 })}
         ${field({ id: 'su-phone', label: '휴대전화 번호', type: 'tel', inputmode: 'numeric', placeholder: '010-0000-0000', autocomplete: 'tel', oninput: 'phone-fmt' })}
@@ -104,7 +104,7 @@
       <div class="login-head">
         <span class="brand__mark brand__mark--lg">${ic('shield-heart')}</span>
         <h1 class="ob__title">낙상 지킴이</h1>
-        <p class="ob__sub">넘어짐을 감지하면 가족에게 바로 알려요.</p>
+        <p class="ob__sub">넘어진 것 같으면 먼저 본인께 묻고, 답이 없으면 가족에게 알려요.</p>
       </div>
       <form class="ob__form" id="login-form" novalidate>
         ${field({ id: 'lg-phone', label: '휴대전화 번호 (아이디)', type: 'tel', inputmode: 'numeric', placeholder: '010-0000-0000', autocomplete: 'tel', oninput: 'phone-fmt' })}
@@ -190,23 +190,43 @@
       <div id="inv-qr">${UI.qr(inviteLink(inv.code), 176)}</div>
       <p class="label" style="margin-bottom:8px">초대 코드</p>
       <div class="code-box" id="inv-code" aria-label="초대 코드 ${esc(inv.code)}">${inv.code.split('').map(c => `<span>${esc(c)}</span>`).join('')}</div>
-      <p class="expire">${ic('clock')} 24시간 후 만료돼요 · <span id="inv-left" data-left="${inv.expiresAt}"></span></p>
+      <p class="expire">${ic('clock')} 만들고 24시간 뒤 만료돼요 · <span id="inv-left" data-left="${inv.expiresAt}"></span></p>
     </div>
     <div class="btn-pair" style="margin-top:14px">
       <button class="btn btn--soft" data-action="invite.copy">${ic('copy')} 코드 복사</button>
       <button class="btn btn--soft" data-action="invite.share">${ic('share-nodes')} 공유하기</button>
-    </div>`;
+    </div>
+    <button class="link-btn" style="display:block;margin:14px auto 0" data-action="invite.renew">${ic('rotate-right')} 새 코드 만들기</button>`;
   }
-  async function inviteMount(root) {
-    const me = Sel.me();
-    if (!me || !me.groupId) return;
-    try {
-      await Act.regenInvite(me.groupId, me.id);   // 초대할 때마다 새 코드 생성 (예전 코드는 쓸 수 없게 됨)
-    } catch (e) { UI.showError(e); return; }
+  /* 초대 화면에 들어가기만 해서는 코드를 바꾸지 않음 (UX 점검 F5·권3: 이미 보낸 코드가 무효가 되지 않게).
+     코드가 없거나 만료됐을 때만 새로 만들고, 그 밖에는 '새 코드 만들기'를 눌러 확인한 뒤에만 */
+  const inviteUsable = g => !!(g && g.invite && g.invite.code && g.invite.expiresAt > FD.Store.now() + 60000);
+  function drawInvite(root) {
     const g = Sel.group(Sel.me().groupId);
     const card = root.querySelector('#invite-area');
     if (card && g && g.invite) { card.innerHTML = inviteBlock(g); UI.tick(card); }
   }
+  async function inviteMount(root) {
+    const me = Sel.me();
+    if (!me || !me.groupId) return;
+    if (!inviteUsable(Sel.group(me.groupId))) {
+      try {
+        await Act.regenInvite(me.groupId, me.id);
+      } catch (e) { UI.showError(e); return; }
+    }
+    drawInvite(root);
+  }
+  on('invite.renew', async el => {
+    const me = Sel.me();
+    if (!me || !me.groupId) return;
+    const ok = await UI.confirm({ title: '새 초대 코드를 만들까요?', body: '새 코드를 만들면 전에 보낸 코드는 쓸 수 없어요.', ok: '새 코드 만들기', cancel: '취소' });
+    if (!ok) return;
+    try {
+      await UI.busy(el, () => Act.regenInvite(me.groupId, me.id));
+    } catch (e) { UI.showError(e); return; }
+    drawInvite(document);
+    toast('새 초대 코드를 만들었어요', 'ok');
+  });
   on('invite.copy', () => { const g = Sel.group(Sel.me().groupId); UI.copy(g.invite.code, '초대 코드를 복사했어요'); });
   on('invite.share', async () => {
     const g = Sel.group(Sel.me().groupId);
@@ -220,7 +240,7 @@
       html: page(`
         ${top(1, 3, { noBack: true })}
         <h1 class="ob__title">가족을 초대해 주세요</h1>
-        <p class="ob__sub">QR코드를 보여주거나 초대 코드를 알려주세요. 나중에 가족 탭에서도 초대할 수 있어요.</p>
+        <p class="ob__sub">QR코드를 보여 주거나 초대 코드를 알려 주세요. 나중에 가족 탭에서도 초대할 수 있어요.</p>
         <div id="invite-area">${g ? inviteBlock(g) : ''}</div>`,
         `<button class="btn btn--primary btn--lg btn--block" data-action="ob.toAsk">다음</button>`),
       mount: inviteMount
@@ -425,10 +445,10 @@
     const saved = !!D().savedHomeId;   // 뒤로 돌아온 경우: 이미 감지 대상으로 저장됨
     return page(`
       ${top(2, 3)}
-      <h1 class="ob__title">이 기기를 사용하는 분을<br>낙상 감지 대상으로<br>설정할까요?</h1>
+      <h1 class="ob__title">나도 낙상 감지를<br>받을까요?</h1>
       <p class="ob__sub">감지 대상이 되면 카메라로 낙상을 살피고, 사고가 나면 가족에게 알려요.</p>
       <div class="notice" style="margin-top:22px">${ic('circle-info')}<span>나중에 홈에서 낙상 감지를 켤 수 있어요.</span></div>`,
-      `<button class="btn btn--primary btn--lg btn--block" data-action="ask.yes">예</button>
+      `<button class="btn btn--primary btn--lg btn--block" data-action="ask.yes">네, 감지를 받을게요</button>
        ${saved ? '' : '<button class="btn btn--ghost btn--lg btn--block" data-action="ask.no">아니요 (알림만 받을게요)</button>'}`);
   });
   on('ask.yes', () => { D(); R.go('/ob/info'); });
@@ -461,7 +481,7 @@
         html: page(`
           ${top(0, 4)}
           <p class="tag tag--primary">${STEP_NAMES[0]} · 1/4</p>
-          <h1 class="ob__title" style="margin-top:10px">건강 정보를 알려주세요</h1>
+          <h1 class="ob__title" style="margin-top:10px">건강 정보를 알려 주세요</h1>
           <p class="ob__sub">생년월일과 지병은 그룹 가족에게 공유돼요. 복용약은 본인만 봐요.</p>
           <div style="margin-top:22px">
             ${card('birth', '생년월일', UI.birthInput('info-birth', i.birth))}
@@ -558,7 +578,7 @@
       }
       if (manualAddress()) {
         body.innerHTML = `
-          <div class="notice">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+          <div class="notice">${ic('location-dot')}<span>119에 전화할 때 앱이 이 주소를 보여 줘요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
           <div style="margin-top:18px">
             ${field({ id: 'addr-base', label: '주소', placeholder: '예) 서울 마포구 월드컵로 100 한빛아파트', value: d.addrBase, maxlength: 150, autocomplete: 'street-address' })}
             ${field({ id: 'addr-detail', label: '동·호수', placeholder: '예) 101동 1203호', value: d.addrDetail, maxlength: 40, onenter: 'addr.next' })}
@@ -570,7 +590,7 @@
       }
       const picked = d.addrBase;
       body.innerHTML = `
-        <div class="notice">${ic('location-dot')}<span>모의 119 신고와 '119에 말할 내용'에 이 주소가 들어가요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
+        <div class="notice">${ic('location-dot')}<span>119에 전화할 때 앱이 이 주소를 보여 줘요. 정확한 주소를 입력해 주세요. (동·호수까지) 입력한 주소는 그룹 가족에게 공유돼요.</span></div>
         <div style="margin-top:18px">
           ${picked ? `<div class="addr-picked">${ic('circle-check')}<span style="flex:1">${esc(picked)}</span><button class="link-btn" data-action="addr.change">변경</button></div>
             ${field({ id: 'addr-detail', label: '동·호수', placeholder: '예) 101동 1203호', value: d.addrDetail, onenter: 'addr.next' })}`
@@ -670,7 +690,7 @@
         ${top(2, 4)}
         <p class="tag tag--primary">${STEP_NAMES[2]} · 3/4</p>
         <h1 class="ob__title" style="margin-top:10px">현관 출입 방식을<br>알려 주세요</h1>
-        <div class="notice notice--lock" style="margin-top:16px">${ic('lock')}<span>낙상 사고 때 구급대나 가족이 집에 들어갈 수 있도록 현관 출입 방식을 알려 주세요. 비밀번호는 암호화되어 저장돼요. 모의 119 신고에는 등록했는지만 표시돼요. 비밀번호는 가족에게도 보이지 않아요.</span></div>
+        <div class="notice notice--lock" style="margin-top:16px">${ic('lock')}<span>현관 출입 방식을 알려 주세요. 비밀번호는 암호화되어 저장되고 가족에게도 보이지 않아요. 앱은 비밀번호를 등록했는지만 보여 주고, 구급대에 전달하지는 않아요. 위급할 때 가족이나 구급대가 들어갈 방법(가까운 가족·관리실에 열쇠 맡기기 등)은 따로 준비해 두세요.</span></div>
         <div style="margin-top:18px">${block('central')}${block('door')}</div>`,
         `<button class="btn btn--primary btn--lg btn--block" data-action="pw.next">다음</button>
          <button class="btn btn--ghost btn--block" data-action="pw.skip">건너뛰기</button>`);
@@ -891,5 +911,5 @@
 
   register('ob');
   register('enable');
-  FD.Onboarding = { deviceSheet, finishWithPhone, resetDraft() { draft = null; }, startEnable() { draft = newDraft(); R.go('/enable/info'); } };
+  FD.Onboarding = { inviteMount, deviceSheet, finishWithPhone, resetDraft() { draft = null; }, startEnable() { draft = newDraft(); R.go('/enable/info'); } };
 })();

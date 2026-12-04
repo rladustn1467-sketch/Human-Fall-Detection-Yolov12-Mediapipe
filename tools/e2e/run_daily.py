@@ -129,6 +129,14 @@ def scenario(a, b, server):
     hhmm = datetime.fromtimestamp(seen / 1000).strftime("%H:%M")
     t = text(b)
     check("가족 홈 집 카드: 오늘 첫 모습 HH:MM", f"오늘 첫 모습 {hhmm}" in t, t[t.find("감지 현황"):t.find("감지 현황") + 160])
+    # 2026-12-04 UX 점검 3-2: 홈 맨 위 요약은 '모든 기기가 감지 중이에요', 분수 대신 'N대 중 N대 감지 중'
+    hero = b.ev("(document.querySelector('.home-hero__msg')||{}).innerText||''") or ""
+    check("홈 요약: 모든 기기가 감지 중이에요 · 1대 중 1대 감지 중", "모든 기기가 감지 중이에요" in hero and "1대 중 1대 감지 중" in hero, hero)
+    # 2026-12-04 알림 받을 준비 (UX 점검 R8·권5): 브라우저의 가족에게만 '휴대폰 알림을 받을 수 없어요', 알림 받을 가족이 있으면 그 경고는 없음
+    check("가족(브라우저) 홈: 휴대폰 알림을 받을 수 없다는 안내", "이 기기에서는 휴대폰 알림을 받을 수 없어요" in t, t[t.find("감지 현황"):][:300])
+    check("알림 받을 가족이 있으면 '알림을 받을 가족이 없어요' 경고 없음", "알림을 받을 가족이 없어요" not in t)
+    a.do("location.hash='#/';await w(300);location.reload()", 2500)
+    check("감지 대상자 본인에게는 휴대폰 알림 안내 없음", "휴대폰 알림을 받을 수 없어요" not in text(a))
 
     # 확인 시각을 가족이 바꿈 (선택 상자)
     b.do(f"location.hash='#/family/home/{home}';await w(1500)")
@@ -150,6 +158,9 @@ def scenario(a, b, server):
     t = text(b)
     check("가족 홈: 아직 오늘 모습이 확인되지 않았어요 · 안부를 확인했어요",
           "아직 오늘 모습이 확인되지 않았어요" in t and "안부를 확인했어요" in t and "전화로 안부를 여쭤 보세요" in t, t[:400])
+    # 2026-12-04: 안부 확인이 필요하면 홈 맨 위 요약 제목도 바뀜 (기기는 모두 정상이어도)
+    hero = b.ev("(document.querySelector('.home-hero__t')||{}).innerText||''") or ""
+    check("홈 요약 제목: 안부 확인이 필요한 집이 있어요", hero == "안부 확인이 필요한 집이 있어요", hero)
     check("알림 문구에 119·응급 없음", "119" not in t[:t.find("감지 현황")] and "응급" not in t[:t.find("감지 현황")])
     notifs = b.api("GET", "/api/v2/state")["data"]["state"]["notifs"]
     check("가족 알림센터에 기록", any(n["kind"] == "daily_missed" for n in notifs))
@@ -159,6 +170,12 @@ def scenario(a, b, server):
     check("가족이 안부 확인 → 끝", t["state"] == "ok" and t["answeredOn"] == "family_phone", t)
     check("가족 홈 집 카드: 'OO님이 안부를 확인했어요'", "안부가족비님이 안부를 확인했어요" in text(b), text(b)[:300])
     check("감지 폰 질문 끝", dev.beat()["dailyAsk"] is False)
+    # 2026-12-04 알림센터: 사고 없는 알림(하루 첫 모습)도 눌러서 그 집 상세로 (UX 점검 권12)
+    b.do("location.hash='#/notifications';await w(1200)")
+    row = b.ev("(()=>{const x=document.querySelector('[data-action=\"notif.item\"][data-kind=\"daily_missed\"]');return x?[x.disabled,x.dataset.go]:null})()")
+    check("알림센터: 하루 첫 모습 알림을 누를 수 있음", row is not None and row[0] is False and row[1] == f"/family/home/{home}", row)
+    b.do("document.querySelector('[data-action=\"notif.item\"][data-kind=\"daily_missed\"]').click();await w(1200)")
+    check("알림을 누르면 그 집 상세로", b.ev("location.hash") == f"#/family/home/{home}", b.ev("location.hash"))
 
     # 외출·입원 (본인이 설정)
     a.do(f"location.hash='#/family/home/{home}';await w(1500)")

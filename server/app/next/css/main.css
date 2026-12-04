@@ -944,3 +944,19 @@ ul.timeline { padding-left: 22px; }
 .dl-card__body b { display: block; font-size: 16.5px; margin-bottom: 4px; }
 .dl-card__body p { font-size: 14.5px; color: var(--ink-2); margin: 0 0 10px; line-height: 1.5; }
 .dl-select { font: inherit; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+
+/* 기기 0대 집: 고장이 아니라 할 일 (home.js, store.js homeSummary kind 'none') */
+.det-home--none { border-color: var(--line); }
+.det-ic--none { background: var(--primary-soft); color: var(--primary); }
+.det-home__sum.k-none { color: var(--ink-2); }
+/* 알림 받을 준비 (home.js alertWarnings): 할 일 카드와 같은 모양, 색만 구분 */
+.todo-card--alert { background: var(--primary-soft); }
+.todo-card--alert .todo-card__head { color: var(--primary-d); }
+.todo-card--alert .todo-item { color: var(--primary-d); }
+div.todo-item { cursor: default; }
+div.todo-item:hover { background: none; }
+div.todo-item .btn { flex: 0 0 auto; }
+/* 긴급 화면 '잘못 감지됐어요' (UX 점검 권1): 큰 버튼보다 작게, 어두운 화면에서도 보이게 */
+.ov-false { align-self: center; margin-top: 4px; font-size: 15px; color: inherit; opacity: .85; text-decoration: underline; background: none; border: 0; padding: 8px; }
+/* 예방 탭 동작 그림: 시연 카메라 화면과 같은 그림체 (방 배경), 둥근 모서리 */
+.pv-pic--scene { max-width: 340px; border-radius: 14px; box-shadow: 0 1px 0 var(--line); background: #e9e3d9; }

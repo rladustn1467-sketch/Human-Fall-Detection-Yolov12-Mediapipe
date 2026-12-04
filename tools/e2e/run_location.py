@@ -191,11 +191,11 @@ def scenario(a, b, base):
     # 머무는 동안 10분마다 보내므로 '업데이트 멈춤'은 25분 넘었을 때만 (2026-11-12 간격 변경)
     b.ev("window.__age=12;FD.API.familyLocations=(f=>async()=>{const d=await f();d.people.forEach(p=>{if(p.name==='위치에이')p.updatedAt=Date.now()-window.__age*60000});return d})(FD.API.familyLocations)")
     b.do("location.hash='#/family';await w(500);location.hash='#/family/map';await w(3000)")
-    check("12분 전 위치는 아직 정상 표시 (머무는 중 10분 간격)", "업데이트 멈춤" not in b.text() and b.ev("document.querySelectorAll('.loc-marker--stale').length") == 0)
+    check("12분 전 위치는 아직 정상 표시 (머무는 중 10분 간격)", "25분 넘게 새 위치가 없어요" not in b.text() and b.ev("document.querySelectorAll('.loc-marker--stale').length") == 0)  # 2026-12-04 의도한 변경: 멈춤 문구가 '25분 넘게 새 위치가 없어요'로 바뀜 (UX 점검 3-3)
     check("지도에 '막 출발하면 최대 10분쯤 전 위치' 안내", "최대 10분쯤 전 위치" in b.text())
     b.ev("window.__age=26")
     b.do("location.hash='#/family';await w(500);location.hash='#/family/map';await w(3000)")
-    check("25분 넘은 위치는 '업데이트 멈춤'과 회색 표시", "업데이트 멈춤" in b.text() and b.ev("document.querySelectorAll('.loc-marker--stale').length") == 1)
+    check("25분 넘은 위치는 '업데이트 멈춤'과 회색 표시", "25분 넘게 새 위치가 없어요" in b.text() and b.ev("document.querySelectorAll('.loc-marker--stale').length") == 1)  # 2026-12-04 의도한 변경: 지도 문구 '업데이트 멈춤 (…)' → '25분 넘게 새 위치가 없어요' (UX 점검 3-3)
     b.reload(B_POS)
 
     # 다른 사람 공유를 끌 수 없음: B 가 A 의 id 를 보내도 A 는 그대로
